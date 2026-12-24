@@ -2,9 +2,9 @@
 
 **Project:** Flight Test Management System (FTMS), desktop app
 **Owner:** Achmad Budi Utomo
-**Version:** 1.0
-**Date:** 2026-12-23
-**Status:** Approved by owner, 2026-12-23
+**Version:** 1.1
+**Date:** 2026-12-24
+**Status:** Approved by owner, 2026-12-24
 **Parent document:** `PRD.md`
 
 ---
@@ -71,19 +71,20 @@ One person uses the app and acts in these roles. Each record stores the name typ
 | SRS-PRG-003 | The system shall allow the user to define program limits: Vmo (KCAS), Mmo, maximum altitude (ft), minimum and maximum weight (kg or lb), forward and aft CG limits (% MAC), and minimum and maximum load factor (g). | T | FR-PRG-01 |
 | SRS-PRG-004 | The system shall allow the user to archive a program; archived programs shall be read-only. | T | FR-PRG-01 |
 | SRS-PRG-005 | The system shall let the user choose the unit system per program (SI or imperial) and shall display values in that system. | T | FR-PRG-01 |
+| SRS-PRG-006 | The system shall show an overview of the open program with: the number of flight test requirements in total and by status, a way to open each workflow screen, and the latest status changes with user and time. | T | FR-PRG-02 |
 
 ### 3.2 Flight test requirements (FTR)
 
 | ID | Requirement | Verif. | PRD |
 |---|---|---|---|
-| SRS-FTR-001 | The system shall allow a flight test requirement to be submitted with: title, discipline, requester name, objective, parameters to measure, test conditions (altitude range, speed range, weight/CG, configuration), success criteria, priority (High/Medium/Low) and optional certification reference. | T | FR-REQ-01 |
+| SRS-FTR-001 | The system shall allow a flight test requirement to be submitted with: title, discipline, requester name, objective, parameters to measure, success criteria and priority (High/Medium/Low). The test conditions (altitude range, speed range, weight, CG, configuration) and the certification reference shall be optional; a blank condition shall be shown as "Not specified". | T | FR-REQ-01 |
 | SRS-FTR-002 | The system shall assign each flight test requirement a unique ID in the format `FTR-<NNN>` within its program. | T | FR-REQ-01 |
 | SRS-FTR-003 | The system shall enforce the status flow: Submitted → Under review → Accepted or Returned; Returned → Submitted (after edit); Accepted → Planned → Satisfied. No other transitions shall be allowed. | T | FR-REQ-02 |
 | SRS-FTR-004 | The system shall require a reason of at least 10 characters when a requirement is returned. | T | FR-REQ-03 |
 | SRS-FTR-005 | The system shall set a requirement to Planned automatically when its first test point is created. | T | FR-REQ-02 |
 | SRS-FTR-006 | The system shall set a requirement to Satisfied automatically when all its linked test points are Cleared. | T | FR-LOG-02 |
 | SRS-FTR-007 | The system shall reject an attempt to create a test point from a requirement that is not Accepted or Planned. | T | FR-TP-01 |
-| SRS-FTR-008 | The system shall warn the user when a requirement's test conditions fall outside the program limits. | T | FR-REQ-01 |
+| SRS-FTR-008 | The system shall warn the user when a requirement's test conditions fall outside the program limits. Conditions that are not specified shall not be checked. | T | FR-REQ-01 |
 
 ### 3.3 Test points (TP)
 
@@ -236,3 +237,4 @@ The RTM (`docs/RTM.md`, created during development) shall map each SRS requireme
 |---|---|---|
 | 0.1 | 2026-12-23 | First draft |
 | 1.0 | 2026-12-23 | Approved. Sections 3.6 and 3.7 swapped: cards come before the sequence. SRS-CARD-001, -002 and -005 and SRS-SEQ-001 to -007 reworded; SRS-SEQ-008 to -010 added for the sequence PDF. SRS-TP-005 clarified |
+| 1.1 | 2026-12-24 | Approved. SRS-FTR-001: test conditions are optional. SRS-FTR-008: only specified conditions are checked. SRS-PRG-006 added: program overview |

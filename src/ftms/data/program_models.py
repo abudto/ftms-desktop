@@ -1,0 +1,136 @@
+"""Tables of the program database, ftms.db (SDD section 8.1)."""
+
+from datetime import UTC, datetime
+
+from sqlalchemy import DateTime, Dialect, ForeignKey, MetaData, TypeDecorator, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class UtcDateTime(TypeDecorator[datetime]):
+    """Stores times in UTC and gives them back marked as UTC (SRS-DATA-003)."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("Times must have a time zone.")
+        return value.astimezone(UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        return None if value is None else value.replace(tzinfo=UTC)
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(
+        naming_convention={
+            "pk": "pk_%(table_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s",
+            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+        }
+    )
+    type_annotation_map = {datetime: UtcDateTime}
+
+
+class Stamped:
+    """Who created and changed a record, and when (SRS-DATA-001)."""
+
+    created_at: Mapped[datetime]
+    created_by: Mapped[str]
+    updated_at: Mapped[datetime]
+    updated_by: Mapped[str]
+
+
+class ProgramRow(Stamped, Base):
+    __tablename__ = "program"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    aircraft_type: Mapped[str]
+    aircraft_serial: Mapped[str]
+    description: Mapped[str]
+    objectives: Mapped[str]
+    unit_system: Mapped[str]
+    archived: Mapped[bool]
+
+
+class ConfigurationRow(Stamped, Base):
+    __tablename__ = "configuration"
+    __table_args__ = (UniqueConstraint("program_id", "name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    program_id: Mapped[int] = mapped_column(ForeignKey("program.id"))
+    name: Mapped[str]
+    description: Mapped[str]
+
+
+class ProgramLimitsRow(Stamped, Base):
+    __tablename__ = "program_limits"
+
+    program_id: Mapped[int] = mapped_column(ForeignKey("program.id"), primary_key=True)
+    vmo_kcas: Mapped[float | None]
+    mmo: Mapped[float | None]
+    max_alt_m: Mapped[float | None]
+    min_weight_kg: Mapped[float | None]
+    max_weight_kg: Mapped[float | None]
+    cg_fwd_pct_mac: Mapped[float | None]
+    cg_aft_pct_mac: Mapped[float | None]
+    nz_min: Mapped[float | None]
+    nz_max: Mapped[float | None]
+
+
+class RiskMatrixCellRow(Stamped, Base):
+    __tablename__ = "risk_matrix_cell"
+
+    program_id: Mapped[int] = mapped_column(ForeignKey("program.id"), primary_key=True)
+    severity: Mapped[int] = mapped_column(primary_key=True)
+    probability: Mapped[str] = mapped_column(primary_key=True)
+    risk_level: Mapped[int]
+
+
+class RequirementRow(Stamped, Base):
+    __tablename__ = "flight_test_requirement"
+    __table_args__ = (UniqueConstraint("program_id", "ftr_number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    program_id: Mapped[int] = mapped_column(ForeignKey("program.id"))
+    ftr_number: Mapped[int]
+    title: Mapped[str]
+    discipline: Mapped[str]
+    requester: Mapped[str]
+    objective: Mapped[str]
+    parameters: Mapped[str]
+    alt_min_m: Mapped[float | None]
+    alt_max_m: Mapped[float | None]
+    speed_min: Mapped[float | None]
+    speed_max: Mapped[float | None]
+    speed_type: Mapped[str]
+    weight_kg: Mapped[float | None]
+    cg_pct_mac: Mapped[float | None]
+    configuration_id: Mapped[int | None] = mapped_column(ForeignKey("configuration.id"))
+    success_criteria: Mapped[str]
+    priority: Mapped[str]
+    cert_reference: Mapped[str]
+    status: Mapped[str]
+    return_reason: Mapped[str | None]
+
+    configuration: Mapped[ConfigurationRow | None] = relationship()
+
+
+class AuditRow(Base):
+    """One status change. Rows are only ever added (SRS-DATA-002, SRS-DATA-005)."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    table_name: Mapped[str]
+    record_id: Mapped[int]
+    field: Mapped[str]
+    old_value: Mapped[str | None]
+    new_value: Mapped[str]
+    user_name: Mapped[str]
+    user_role: Mapped[str]
+    timestamp_utc: Mapped[datetime]
+    comment: Mapped[str | None]

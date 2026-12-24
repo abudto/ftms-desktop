@@ -2,9 +2,9 @@
 
 **Project:** Flight Test Management System (FTMS), desktop app
 **Owner:** Achmad Budi Utomo
-**Version:** 1.0
-**Date:** 2026-12-23
-**Status:** Approved by owner, 2026-12-23
+**Version:** 1.1
+**Date:** 2026-12-24
+**Status:** Approved by owner, 2026-12-24
 **Parent documents:** `PRD.md`, `SRS.md`
 
 ---
@@ -93,6 +93,7 @@ FTMS_desktop_app/
 │   │   └── migrations/        # Alembic
 │   ├── services/
 │   │   ├── programs.py
+│   │   ├── overview.py        # counts and latest activity of a program
 │   │   ├── requirements.py
 │   │   ├── test_points.py
 │   │   ├── hazards.py         # FTHA workflow, library matching, copy-on-select
@@ -108,6 +109,7 @@ FTMS_desktop_app/
 │   │   └── csv_export.py
 │   ├── ui/
 │   │   ├── main_window.py
+│   │   ├── theme.py           # light theme, status and risk colours
 │   │   ├── views/             # one module per workflow screen
 │   │   └── widgets/           # envelope plot, risk matrix, status badge
 │   └── sample/
@@ -231,7 +233,9 @@ These run inside the same database transaction as the triggering change, so the 
 
 ### 8.1 Program database (`ftms.db`)
 
-All tables also carry `created_at`, `created_by`, `updated_at`, `updated_by` (SRS-DATA-001).
+All tables also carry `created_at`, `created_by`, `updated_at`, `updated_by` (SRS-DATA-001), except `audit_log`, whose rows are written once and carry their own user and time.
+
+Speeds are stored in KCAS or as a Mach number, in both unit systems. Altitude and weight are stored in metres and kilograms, and shown in ft and lb for imperial programs (SRS-DATA-004, SRS-PRG-005).
 
 | Table | Key columns |
 |---|---|
@@ -239,7 +243,7 @@ All tables also carry `created_at`, `created_by`, `updated_at`, `updated_by` (SR
 | `configuration` | id, program_id, name, description |
 | `program_limits` | program_id, vmo_kcas, mmo, max_alt_m, min_weight_kg, max_weight_kg, cg_fwd_pct_mac, cg_aft_pct_mac, nz_min, nz_max |
 | `risk_matrix_cell` | program_id, severity, probability, risk_level |
-| `flight_test_requirement` | id, program_id, ftr_number, title, discipline, requester, objective, parameters, alt_min_m, alt_max_m, speed_min, speed_max, speed_type, weight, cg, configuration_id, success_criteria, priority, cert_reference, status, return_reason |
+| `flight_test_requirement` | id, program_id, ftr_number, title, discipline, requester, objective, parameters, alt_min_m, alt_max_m, speed_min, speed_max, speed_type, weight_kg, cg_pct_mac, configuration_id, success_criteria, priority, cert_reference, status, return_reason |
 | `test_point` | id, program_id, tp_number, technique_code, alt_m, speed, speed_type, weight_kg, cg_pct_mac, configuration_id, data_requirements, notes, status |
 | `test_point_requirement` | test_point_id, requirement_id (many to many) |
 | `test_point_prerequisite` | test_point_id, requires_test_point_id |
@@ -251,7 +255,7 @@ All tables also carry `created_at`, `created_by`, `updated_at`, `updated_by` (SR
 | `flight_test_card` | flight_id, test_card_id, sequence_order, buildup_warning_ack. These rows, in order, are the flight's test sequence |
 | `test_point_log` | id, flight_id, test_card_id, test_point_id, on_condition_start_utc, on_condition_end_utc, result, pilot_comments, fte_comments, anomalies |
 | `flight_log_entry` | id, flight_id, timestamp_utc, text |
-| `audit_log` | id, table_name, record_id, field, old_value, new_value, user_name, timestamp_utc, comment |
+| `audit_log` | id, table_name, record_id, field, old_value, new_value, user_name, user_role, timestamp_utc, comment |
 
 ### 8.2 Hazard library (`hazard_library.db`)
 
@@ -268,10 +272,13 @@ The `technique` table is the single controlled list used by both test points and
 
 ## 9. User interface
 
-Main window with a navigation list on the left following the workflow order, and a header showing the active program and the "acting as" name and role (SRS-NFR-005).
+Main window with a navigation list on the left following the workflow order, and a header showing the active program, the open screen ("Program › Screen") and the "acting as" name and role (SRS-NFR-005).
+
+The app uses Qt's Fusion style with a light theme on every system, set once in `ui/theme.py`. Each screen has one primary button in blue.
 
 | Screen | Main content |
 |---|---|
+| Overview | Counts of requirements by status, a button for each workflow screen, latest status changes (SRS-PRG-006) |
 | Program | Program details, configurations, limits, risk matrix editor |
 | Requirements | Table of FTRs with status filter; detail form; Accept / Return buttons |
 | Test points | Table + envelope plot side by side; "create from requirement" and grid generator |
@@ -352,3 +359,4 @@ The design leaves room for Phase 2 without changes to Phase 1 tables:
 |---|---|---|
 | 0.1 | 2026-12-23 | First draft |
 | 1.0 | 2026-12-23 | Approved. Test cards are their own records and come before the sequence; the sequence PDF includes all its cards (D-8) |
+| 1.1 | 2026-12-24 | Approved. `audit_log` gains `user_role`, because SRS 2.2 stores the role with each action. Requirement weight and CG columns named with their units. Storage of speeds stated. Overview screen and light theme added. The condition columns of `flight_test_requirement` may be empty |

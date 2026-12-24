@@ -12,3 +12,22 @@ class InvalidTransitionError(FtmsError):
         super().__init__(f"Cannot change status from {current} to {new}.")
         self.current = current
         self.new = new
+
+
+class ValidationError(FtmsError):
+    """Input that is missing or not allowed. Holds one message per problem."""
+
+    def __init__(self, *problems: str) -> None:
+        super().__init__("\n".join(problems))
+        self.problems = problems
+
+
+class ArchivedProgramError(FtmsError):
+    """Someone tried to change an archived program (SRS-PRG-004)."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"{name} is archived, so it can only be read.")
+
+
+class NotFoundError(FtmsError):
+    """A record that was asked for does not exist."""

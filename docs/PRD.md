@@ -2,9 +2,9 @@
 
 **Project:** Flight Test Management System (FTMS), desktop app
 **Owner:** Achmad Budi Utomo
-**Version:** 1.0
-**Date:** 2026-12-23
-**Status:** Approved by owner, 2026-12-23
+**Version:** 1.1
+**Date:** 2026-12-24
+**Status:** Approved by owner, 2026-12-24
 
 ---
 
@@ -31,9 +31,10 @@ In Phase 1 there is one person at the keyboard, who switches between these roles
 ### W1. Test program setup
 - Create a program: aircraft, registration/serial, configuration(s), program objectives.
 - Enter limits: Vmo/Mmo, maximum altitude, weight and CG envelope, load factor limits.
+- See an overview of the program: counts by status, a way into each workflow step, and the latest activity.
 
 ### W2. Flight test requirements
-- A discipline engineer submits a requirement with: ID, title, discipline, requester, objective, parameters to measure, test conditions (altitude, speed, weight/CG, configuration), success criteria, priority, and certification reference (optional, e.g. a CS-25 or 14 CFR 25 paragraph).
+- A discipline engineer submits a requirement with: ID, title, discipline, requester, objective, parameters to measure, test conditions (altitude, speed, weight/CG, configuration; each one optional, because some tests, such as a systems check, do not depend on it), success criteria, priority, and certification reference (optional, e.g. a CS-25 or 14 CFR 25 paragraph).
 - Status flow: **Submitted → Under FTE review → Accepted / Returned → Planned → Satisfied**.
 - A returned requirement carries the FTE's reason.
 
@@ -89,6 +90,7 @@ From one database, the following are produced or updated **without retyping**:
 | ID | Requirement |
 |---|---|
 | FR-PRG-01 | The user shall be able to create, edit and archive a test program with aircraft data and limits. |
+| FR-PRG-02 | The system shall show an overview of the open program. |
 | FR-REQ-01 | The user shall be able to submit a flight test requirement with the fields listed in W2. |
 | FR-REQ-02 | The system shall enforce the requirement status flow in W2. |
 | FR-REQ-03 | The system shall require a reason when a requirement is returned. |
@@ -185,3 +187,4 @@ Accepted with the approval of these documents on 2026-12-23.
 |---|---|---|
 | 0.1 | 2026-12-22 | First draft |
 | 1.0 | 2026-12-23 | Approved. Test cards now come before the test sequence; a sequence holds one or more cards, and its PDF includes them |
+| 1.1 | 2026-12-24 | Approved. Test conditions of a requirement are optional (W2). Program overview added (W1, FR-PRG-02) |

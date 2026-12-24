@@ -2,7 +2,7 @@
 
 A desktop app that connects the documents of a flight test program, from the first requirement to the post-flight report.
 
-> **Status:** early development. The app currently opens a window with placeholder screens. The core status and risk rules are in place and tested.
+> **Status:** early development. The Overview, Program and Requirements screens work: programs, configurations, limits and risk matrix, and requirements from submission to acceptance. The other screens are placeholders.
 
 ## The workflow
 
