@@ -1,0 +1,74 @@
+"""Status flows for requirements, test points and hazard analyses.
+
+Each flow is a table that lists, for every status, the statuses that may follow it.
+What triggers a change (for example, an FTHA approval) belongs in the service layer.
+"""
+
+from collections.abc import Mapping
+from enum import StrEnum
+
+from ftms.domain.errors import InvalidTransitionError
+
+
+class RequirementStatus(StrEnum):
+    SUBMITTED = "Submitted"
+    UNDER_REVIEW = "Under review"
+    ACCEPTED = "Accepted"
+    RETURNED = "Returned"
+    PLANNED = "Planned"
+    SATISFIED = "Satisfied"
+
+
+class TestPointStatus(StrEnum):
+    __test__ = False  # tells pytest that this is not a test class
+
+    PLANNED = "Planned"
+    READY = "Ready"
+    SCHEDULED = "Scheduled"
+    FLOWN = "Flown"
+    CLEARED = "Cleared"
+
+
+class FthaStatus(StrEnum):
+    DRAFT = "Draft"
+    SUBMITTED = "Submitted"
+    APPROVED = "Approved"
+    REJECTED = "Rejected"
+
+
+# SRS-FTR-003
+REQUIREMENT_FLOW: Mapping[RequirementStatus, frozenset[RequirementStatus]] = {
+    RequirementStatus.SUBMITTED: frozenset({RequirementStatus.UNDER_REVIEW}),
+    RequirementStatus.UNDER_REVIEW: frozenset(
+        {RequirementStatus.ACCEPTED, RequirementStatus.RETURNED}
+    ),
+    RequirementStatus.RETURNED: frozenset({RequirementStatus.SUBMITTED}),
+    RequirementStatus.ACCEPTED: frozenset({RequirementStatus.PLANNED}),
+    RequirementStatus.PLANNED: frozenset({RequirementStatus.SATISFIED}),
+    RequirementStatus.SATISFIED: frozenset(),
+}
+
+# SRS-TP-005 and SRS-TP-006
+TEST_POINT_FLOW: Mapping[TestPointStatus, frozenset[TestPointStatus]] = {
+    TestPointStatus.PLANNED: frozenset({TestPointStatus.READY}),
+    TestPointStatus.READY: frozenset({TestPointStatus.SCHEDULED, TestPointStatus.PLANNED}),
+    TestPointStatus.SCHEDULED: frozenset(
+        {TestPointStatus.FLOWN, TestPointStatus.READY, TestPointStatus.PLANNED}
+    ),
+    TestPointStatus.FLOWN: frozenset({TestPointStatus.CLEARED}),
+    TestPointStatus.CLEARED: frozenset(),
+}
+
+# SRS-HA-009. An approved FTHA never changes: an edit creates a new revision (SRS-HA-012).
+FTHA_FLOW: Mapping[FthaStatus, frozenset[FthaStatus]] = {
+    FthaStatus.DRAFT: frozenset({FthaStatus.SUBMITTED}),
+    FthaStatus.SUBMITTED: frozenset({FthaStatus.APPROVED, FthaStatus.REJECTED}),
+    FthaStatus.REJECTED: frozenset({FthaStatus.DRAFT}),
+    FthaStatus.APPROVED: frozenset(),
+}
+
+
+def check_transition[S: StrEnum](flow: Mapping[S, frozenset[S]], current: S, new: S) -> None:
+    """Raise InvalidTransitionError unless the flow allows current -> new."""
+    if new not in flow[current]:
+        raise InvalidTransitionError(current, new)
