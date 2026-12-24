@@ -65,7 +65,7 @@ class CardService:
                     PointRow.program_id == program_id,
                     PointRow.id.not_in(select(CardRow.test_point_id)),
                 )
-                .order_by(PointRow.technique_code, PointRow.tp_number)
+                .order_by(PointRow.number_prefix, PointRow.tp_number)
             )
             return [point_from_row(row) for row in rows]
 
@@ -75,7 +75,10 @@ class CardService:
             point = session.get_one(PointRow, point_id)
             units = UnitSystem(session.get_one(ProgramRow, point.program_id).unit_system)
             limits = read_limits(session, point.program_id)
+            procedures = (item.procedure for item in point.requirements)
+            procedure = next(filter(None, procedures), "")
             return {
+                "procedure_steps": procedure,
                 "data_to_record": point.data_requirements,
                 "limits": _limits_text(limits, units),
             }

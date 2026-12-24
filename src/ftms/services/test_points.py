@@ -29,15 +29,15 @@ from ftms.domain.statuses import (
 from ftms.domain.units import UnitSystem
 from ftms.services import audit, coverage
 from ftms.services.audit import AuditEntry
-from ftms.services.inputs import PointInput, RequirementInput, build
+from ftms.services.inputs import PointContent, PointInput, RequirementInput, build
 from ftms.services.library import LibraryService
 from ftms.services.limits import Conditions, limit_warnings, read_limits
+from ftms.services.numbers import point_number, requirement_number
 from ftms.services.programs import writable_program
 from ftms.services.requirements import (
     PLANNABLE,
     change_requirement_status,
     check_configuration,
-    requirement_number,
 )
 
 MAX_GRID = 100
@@ -103,7 +103,7 @@ class PointService:
             select(PointRow)
             .where(PointRow.program_id == program_id)
             .options(selectinload(PointRow.requirements), selectinload(PointRow.configuration))
-            .order_by(PointRow.technique_code, PointRow.tp_number)
+            .order_by(PointRow.number_prefix, PointRow.tp_number)
         )
         if status is not None:
             query = query.where(PointRow.status == status)
@@ -120,28 +120,39 @@ class PointService:
 
     def create(self, program_id: int, contents: Sequence[PointInput], actor: Actor) -> list[int]:
         """Store new points, all or none, and return their IDs."""
-        known = {technique.code for technique in self._library.techniques()}
         with self._sessions.begin() as session:
             writable_program(session, program_id)
-            ids = []
-            for content in contents:
-                if content.technique_code not in known:
-                    raise ValidationError("Choose a test technique from the list.")
-                check_configuration(session, program_id, content.configuration_id)
-                row = PointRow(
-                    program_id=program_id,
-                    technique_code=content.technique_code,
-                    tp_number=_next_number(session, program_id, content.technique_code, actor),
-                    **content.model_dump(exclude={"requirement_ids", "technique_code"}),
-                    status=TestPointStatus.PLANNED,
-                    **audit.created(actor),
-                )
-                session.add(row)
-                session.flush()
-                audit.record_status(session, _TABLE, row.id, None, row.status, actor)
-                _link(session, row, content.requirement_ids, actor)
-                ids.append(row.id)
-            return ids
+            return self.add(session, program_id, contents, actor)
+
+    def add(
+        self, session: Session, program_id: int, contents: Sequence[PointInput], actor: Actor
+    ) -> list[int]:
+        """Add new points in the transaction of the caller."""
+        self.check_techniques(contents)
+        ids = []
+        for content in contents:
+            check_configuration(session, program_id, content.configuration_id)
+            first = _plannable_row(session, program_id, content.requirement_ids[0])
+            prefix = requirement_number(first)
+            row = PointRow(
+                program_id=program_id,
+                number_prefix=prefix,
+                tp_number=_next_number(session, program_id, prefix, actor),
+                **content.model_dump(exclude={"requirement_ids"}),
+                status=TestPointStatus.PLANNED,
+                **audit.created(actor),
+            )
+            session.add(row)
+            session.flush()
+            audit.record_status(session, _TABLE, row.id, None, row.status, actor)
+            _link(session, row, content.requirement_ids, actor)
+            ids.append(row.id)
+        return ids
+
+    def check_techniques(self, contents: Iterable[PointContent]) -> None:
+        known = {technique.code for technique in self._library.techniques()}
+        if any(content.technique_code not in known for content in contents):
+            raise ValidationError("Choose a test technique from the list.")
 
     def update(self, point_id: int, content: PointInput, actor: Actor) -> None:
         """Change a point. After Planned, only its notes can change (SRS-TP-010)."""
@@ -150,12 +161,14 @@ class PointService:
             writable_program(session, row.program_id)
             old = point_from_row(row).content
             if content.technique_code != old.technique_code:
-                raise ValidationError("The technique is part of the ID, so it cannot change.")
+                raise ValidationError(
+                    "The technique cannot change. Delete this point and create a new one."
+                )
             if row.status != TestPointStatus.PLANNED:
                 if content != old.model_copy(update={"notes": content.notes}):
                     raise ValidationError(
-                        f"{_number(row)} is {row.status}. Only its notes can change now, because "
-                        "its hazard analysis was approved for these conditions."
+                        f"{point_number(row)} is {row.status}. Only its notes can change now, "
+                        "because its hazard analysis was approved for these conditions."
                     )
                 row.notes = content.notes
             else:
@@ -178,11 +191,13 @@ class PointService:
             row = _row(session, point_id)
             writable_program(session, row.program_id)
             if row.status != TestPointStatus.PLANNED:
-                raise ValidationError(f"{_number(row)} is {row.status}, so it cannot be deleted.")
+                raise ValidationError(
+                    f"{point_number(row)} is {row.status}, so it cannot be deleted."
+                )
             card = session.scalar(select(CardRow).where(CardRow.test_point_id == row.id))
             if card is not None:
                 raise ValidationError(
-                    f"{_number(row)} has test card TC-{card.card_number:03d}, so it cannot be "
+                    f"{point_number(row)} has test card TC-{card.card_number:03d}, so it cannot be "
                     "deleted."
                 )
             covered = session.scalar(
@@ -191,14 +206,14 @@ class PointService:
             if covered is not None:
                 ftha = session.get_one(FthaRow, covered)
                 raise ValidationError(
-                    f"{_number(row)} is part of {coverage.tha_number(ftha)}, so it cannot be "
+                    f"{point_number(row)} is part of {coverage.tha_number(ftha)}, so it cannot be "
                     "deleted."
                 )
-            comment = f"{_number(row)}: {row.title}"
+            comment = f"{point_number(row)}: {row.title}"
             audit.record_status(session, _TABLE, row.id, row.status, "Deleted", actor, comment)
             session.delete(row)
 
-    def limit_warnings(self, program_id: int, contents: Iterable[PointInput]) -> list[list[str]]:
+    def limit_warnings(self, program_id: int, contents: Iterable[PointContent]) -> list[list[str]]:
         """For each point, its conditions outside the program limits (SRS-TP-008)."""
         with self._sessions() as session:
             units = UnitSystem(session.get_one(ProgramRow, program_id).unit_system)
@@ -214,15 +229,6 @@ class PointService:
             )
             for item in contents
         ]
-
-
-def point_number(technique_code: str, number: int) -> str:
-    """The ID shown to users (SRS-TP-002)."""
-    return f"{technique_code}-{number:02d}"
-
-
-def _number(row: PointRow) -> str:
-    return point_number(row.technique_code, row.tp_number)
 
 
 def _row(session: Session, point_id: int) -> PointRow:
@@ -255,18 +261,18 @@ def _check_not_under_review(
         return
     if new != old.model_copy(update={"notes": new.notes}):
         raise ValidationError(
-            f"{_number(row)} is in {coverage.tha_number(ftha)}, which waits for approval. "
+            f"{point_number(row)} is in {coverage.tha_number(ftha)}, which waits for approval. "
             "Only its notes can change now."
         )
 
 
-def _next_number(session: Session, program_id: int, technique_code: str, actor: Actor) -> int:
+def _next_number(session: Session, program_id: int, prefix: str, actor: Actor) -> int:
     """Count up, also past deleted points, so a number is never reused."""
-    counter = session.get(CounterRow, (program_id, technique_code))
+    counter = session.get(CounterRow, (program_id, prefix))
     if counter is None:
         counter = CounterRow(
             program_id=program_id,
-            technique_code=technique_code,
+            number_prefix=prefix,
             last_number=0,
             **audit.created(actor),
         )
@@ -276,17 +282,23 @@ def _next_number(session: Session, program_id: int, technique_code: str, actor: 
     return counter.last_number
 
 
+def _plannable_row(session: Session, program_id: int, requirement_id: int) -> RequirementRow:
+    """A requirement that can have test points (SRS-FTR-007)."""
+    row = session.get(RequirementRow, requirement_id)
+    if row is None or row.program_id != program_id:
+        raise ValidationError("Choose requirements of this program.")
+    if row.status not in PLANNABLE:
+        raise ValidationError(
+            f"{requirement_number(row)} is {row.status}. "
+            "Only an accepted requirement can have test points."
+        )
+    return row
+
+
 def _link(session: Session, row: PointRow, requirement_ids: Iterable[int], actor: Actor) -> None:
     """Link requirements to a point. The first point makes a requirement Planned."""
     for requirement_id in requirement_ids:
-        requirement = session.get(RequirementRow, requirement_id)
-        if requirement is None or requirement.program_id != row.program_id:
-            raise ValidationError("Choose requirements of this program.")
-        if requirement.status not in PLANNABLE:
-            raise ValidationError(
-                f"{requirement_number(requirement.ftr_number)} is {requirement.status}. "
-                "Only an accepted requirement can have test points."
-            )
+        requirement = _plannable_row(session, row.program_id, requirement_id)
         if requirement.status == RequirementStatus.ACCEPTED:
             change_requirement_status(session, requirement, RequirementStatus.PLANNED, actor)
         session.add(
@@ -302,9 +314,9 @@ def point_from_row(row: PointRow) -> Point:
     values["requirement_ids"] = tuple(item.id for item in requirements)
     return Point(
         id=row.id,
-        number=_number(row),
+        number=point_number(row),
         content=PointInput.model_validate(values),
-        requirement_numbers=tuple(requirement_number(item.ftr_number) for item in requirements),
+        requirement_numbers=tuple(requirement_number(item) for item in requirements),
         configuration_name=row.configuration.name if row.configuration else None,
         status=TestPointStatus(row.status),
     )

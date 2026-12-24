@@ -13,6 +13,8 @@ class AppContext(QObject):
     def __init__(self, services: Services) -> None:
         super().__init__()
         self.programs = services.programs
+        self.aircraft = services.aircraft
+        self.crew = services.crew
         self.requirements = services.requirements
         self.points = services.points
         self.hazards = services.hazards

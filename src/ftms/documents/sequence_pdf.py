@@ -47,7 +47,7 @@ def _summary(program: Program, flight: Flight, width: float) -> list[Flowable]:
     details = program.details
     rows = [
         ("Program", details.name),
-        ("Aircraft", f"{details.aircraft_type}, {details.aircraft_serial}"),
+        ("Aircraft", flight.aircraft.name),
         ("Planned date", flight.planned_date.isoformat()),
         ("Configuration", flight.configuration_name or NOT_SPECIFIED),
         ("Pilot", flight.pilot),

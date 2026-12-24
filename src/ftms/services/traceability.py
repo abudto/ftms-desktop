@@ -56,7 +56,7 @@ class TraceabilityService:
         query = (
             select(PointRow)
             .where(PointRow.program_id == program_id)
-            .order_by(PointRow.technique_code, PointRow.tp_number)
+            .order_by(PointRow.number_prefix, PointRow.tp_number)
         )
         with self._sessions() as session:
             rows = [_trace(session, row) for row in session.scalars(query)]

@@ -3,7 +3,7 @@
 **Project:** Flight Test Management System (FTMS), desktop app
 **Owner:** Achmad Budi Utomo
 **Version:** 1.3 (draft)
-**Date:** 2026-12-24
+**Date:** 2026-12-25
 **Status:** Version 1.2 approved by owner, 2026-12-24. Version 1.3 changes await the owner's review
 **Parent documents:** `PRD.md`, `SRS.md`
 
@@ -32,6 +32,7 @@ This document describes **how** FTMS Phase 1 is built: architecture, modules, da
 | ORM / migrations | SQLAlchemy 2.0 + Alembic | Typed models, safe schema changes as the project grows |
 | Validation | Pydantic v2 | Clear validation of form input and imports |
 | PDF | ReportLab (platypus) | Precise, repeatable page layout for kneeboard cards; no browser engine needed |
+| Reading PDFs | pdfplumber | Reads tables with ruled lines cell by cell |
 | Tests | pytest, pytest-qt | Core tests without UI; a few UI smoke tests |
 | Lint / format / types | Ruff, mypy | Consistent, reviewable code |
 | Environment | uv | Fast, reproducible environments on both OSes |
@@ -54,16 +55,16 @@ Layered architecture. Each layer only calls the one below it.
 │   ftms/documents/                            │  report, CSV export
 ├──────────────────────────────────────────────┤
 │ Data layer                                   │  SQLAlchemy models, repositories,
-│   ftms/data/                                 │  two databases, migrations
+│   ftms/data/                                 │  three databases, migrations
 └──────────────────────────────────────────────┘
         │                         │
-   ftms.db (program)     hazard_library.db
+   ftms.db (program)     hazard_library.db, crew.db
 ```
 
 - The **UI** shows data and collects input. It calls services and never touches the database directly.
 - **Services** hold all business rules: status transitions, the safety gate, hazard matching, risk calculation and audit logging. A rule violation raises a domain error (e.g. `SafetyGateError`) that the UI shows as a message.
-- The **document layer** turns service data into PDFs and CSV files.
-- The **data layer** defines the tables and manages the two database connections.
+- The **document layer** turns service data into PDFs and CSV files, and reads the engineering team's requirement PDFs.
+- The **data layer** defines the tables and manages the three database connections.
 
 ## 5. Project structure
 
@@ -93,15 +94,21 @@ FTMS_desktop_app/
 │   ├── data/
 │   │   ├── program_models.py  # tables in ftms.db
 │   │   ├── library_models.py  # tables in hazard_library.db
-│   │   ├── session.py         # engines and sessions for both databases
+│   │   ├── crew_models.py     # tables in crew.db
+│   │   ├── session.py         # engines and sessions for all databases
 │   │   ├── migrations/        # Alembic, program database
-│   │   └── library_migrations/ # Alembic, hazard library
+│   │   ├── library_migrations/ # Alembic, hazard library
+│   │   └── crew_migrations/   # Alembic, crew
 │   ├── services/
-│   │   ├── container.py       # opens both databases and creates the services
+│   │   ├── container.py       # opens the databases and creates the services
+│   │   ├── aircraft.py        # aircraft list, shared by all programs
+│   │   ├── crew.py            # crew list
 │   │   ├── programs.py
 │   │   ├── overview.py        # counts and latest activity of a program
 │   │   ├── requirements.py
+│   │   ├── requirement_import.py # proposed test points from a requirement document
 │   │   ├── test_points.py
+│   │   ├── test_matrix.py     # points and conditions side by side
 │   │   ├── library.py         # techniques, library hazards, suggestions
 │   │   ├── limits.py          # checks against program limits
 │   │   ├── risk.py            # risk matrix of a program
@@ -120,10 +127,12 @@ FTMS_desktop_app/
 │   │   ├── sequence_pdf.py    # sequence summary + all its test cards
 │   │   ├── ftha_pdf.py
 │   │   ├── post_flight_report.py
-│   │   └── csv_export.py
+│   │   ├── csv_export.py
+│   │   └── requirement_reader.py # reads requirement PDFs
 │   └── ui/
 │       ├── main_window.py
-│       ├── theme.py           # light theme, status and risk colours
+│       ├── theme.py           # light theme, status and risk colours, app icon
+│       ├── assets/            # app icon: SVG source, PNG, ICO (Windows), ICNS (macOS)
 │       ├── views/             # one module per workflow screen
 │       └── widgets/           # envelope plot, forms, record tables, file export
 ├── tests/
@@ -203,7 +212,7 @@ def assert_cleared_for_flight(session, point_id) -> None:
         raise SafetyGateError(why_not_approved(session, point_id))
 ```
 
-`why_not_approved` returns a readable reason, e.g. "STALL-01 is covered by THA-004 rev 2, which is in Draft". The UI shows it as is.
+`why_not_approved` returns a readable reason, e.g. "FTR-002-01 is covered by THA-004 rev 2, which is in Draft". The UI shows it as is.
 
 Tests cover: no FTHA, FTHA in Draft, FTHA Submitted, FTHA Rejected, FTHA approved then revised, and approved (passes).
 
@@ -234,11 +243,36 @@ When the FTE picks a library hazard, `hazards.add_from_library()` creates an `Ft
 
 These run inside the same database transaction as the triggering change, so the data is never half-updated.
 
-### 7.5 Two databases
+### 7.5 Three databases
 
-- `session.py` creates two SQLAlchemy engines: `program_engine` (ftms.db) and `library_engine` (hazard_library.db).
-- Services that need both (only hazard suggestion and copy-on-select) open one session on each. Because data is **copied** across, no foreign key ever crosses databases.
+- `session.py` opens three databases, each with its own migrations: `ftms.db`, `hazard_library.db` and `crew.db`.
+- Only hazard suggestion and copy-on-select read the library, and only the crew lists of the flight forms read the crew database. Because data is **copied** across (library hazards into an FTHA, crew names into a flight), no foreign key ever crosses databases.
 - Default file location: the user's application-data folder (`platformdirs`).
+
+### 7.6 Import of requirements from PDF (SRS-FTR-009 to -014)
+
+1. `documents/requirement_reader.py` reads the PDF with pdfplumber into plain data: the document ID and team from the cover, and for each requirement its title, its sections and the rows of its test conditions matrix.
+2. `services/requirement_import.py` turns each requirement into the app's own fields and splits the matrix rows into proposed test points. This part knows nothing about PDFs.
+3. The user checks the result, chooses the discipline, priority and techniques, and imports. The proposals are stored with the requirement as JSON.
+4. `RequirementService.accept()` creates the points and clears the proposals in one transaction. `accept_document()` does this for every test under review.
+
+**IDs.** The document gets a short name, proposed by `short_name()` from the document ID without its revision, year and number: `FTR-PERF-TP-TC-2026-001 (Rev B)` gives `FTR-PERF-TC`. The user can change it in the import window. Its tests are `FTR-PERF-TC-TP-001` and so on, and their points `FTR-PERF-TC-TP-001-01`.
+
+**Document, test, point.** A document has no table of its own: each test is a row in `flight_test_requirement`, and the rows with the same `source_document` form the document (`group_by_document()`). Reviews, traceability and coverage work per test, so they are the same for imported and typed requirements. The document's status is calculated by `combined_status()`.
+
+**The format.** The cover has a table with "Document ID" and "Originating Team", and a table with "FTR ID" and "Primary Regulation". Each requirement starts with a line `FTR-<TEAM>-<NNN> • …` followed by its title, and has numbered bold headings. Sections are found by a word in the heading:
+
+| Heading contains | Becomes |
+|---|---|
+| Purpose, Objective | Objective |
+| Regulation | Certification reference, when the cover table has none |
+| Instrumentation, Equipment | Parameters to measure, together with the sampling rate |
+| Conditions Matrix | Proposed test points; the first column is the condition ID |
+| Procedure | Test procedure |
+| Prerequisites | Prerequisites, together with the dependency on the cover |
+| Pass / Fail | Success criteria |
+
+**Splitting a row.** "10,000 & 25,000 ft", "MTOW & Light Wt", "Fwd & Aft Limit", "at 120, 180, 240 KIAS" and "VYSE, VYSE + 15 kt" each give one point per value. A sweep such as "6 speeds from 1.15 VS1 to VMO" stays one point, because one card covers it in one flight. Combinations of power or configuration also stay together, because the text does not say which belong together.
 
 ## 8. Data model
 
@@ -250,13 +284,15 @@ Speeds are stored in KCAS or as a Mach number, in both unit systems. Altitude an
 
 | Table | Key columns |
 |---|---|
-| `program` | id, name, aircraft_type, aircraft_serial, description, objectives, unit_system, archived |
+| `program` | id, name, description, objectives, unit_system, archived |
+| `aircraft` | id, aircraft_type, registration (unique together), serial_number, max_weight_kg, fuel_capacity_kg, notes, active |
+| `program_aircraft` | program_id, aircraft_id |
 | `configuration` | id, program_id, name, description |
 | `program_limits` | program_id, vmo_kcas, mmo, max_alt_m, min_weight_kg, max_weight_kg, cg_fwd_pct_mac, cg_aft_pct_mac, nz_min, nz_max, stall_speed_kcas |
 | `risk_matrix_cell` | program_id, severity, probability, risk_level |
-| `flight_test_requirement` | id, program_id, ftr_number, title, discipline, requester, objective, parameters, alt_min_m, alt_max_m, speed_min, speed_max, speed_type, weight_kg, cg_pct_mac, configuration_id, success_criteria, priority, cert_reference, status, return_reason |
-| `test_point` | id, program_id, technique_code, tp_number, title, alt_m, speed, speed_type, weight_kg, weight_label, cg_pct_mac, cg_label, configuration_id, data_requirements, notes, runs_required, status. Shown as `<technique_code>-<tp_number>` |
-| `test_point_counter` | program_id, technique_code, last_number. Keeps numbers from being reused |
+| `flight_test_requirement` | id, program_id, ftr_number, title, discipline, requester, objective, parameters, alt_min_m, alt_max_m, speed_min, speed_max, speed_type, weight_kg, cg_pct_mac, configuration_id, success_criteria, priority, cert_reference, procedure, prerequisites, source_document, source_ref, short_name, test_number, proposed_points (JSON, until accepted), status, return_reason. Shown as `FTR-<ftr_number>`, or `<short_name>-TP-<test_number>` when imported |
+| `test_point` | id, program_id, number_prefix, tp_number, technique_code, title, alt_m, speed, speed_type, weight_kg, weight_label, cg_pct_mac, cg_label, configuration_id, condition_ref, test_conditions (the requirement's text, one `heading: value` per line), data_requirements, notes, runs_required, status. Shown as `<number_prefix>-<tp_number>`; the prefix is the ID of the point's first requirement, or the technique code for points from before this format |
+| `test_point_counter` | program_id, number_prefix, last_number. Keeps numbers from being reused. The prefix `FTR` holds the highest number of a deleted typed requirement |
 | `test_point_requirement` | test_point_id, requirement_id (many to many) |
 | `test_point_prerequisite` | test_point_id, requires_test_point_id |
 | `ftha` | id, program_id, tha_number, revision, is_current, title, technique_code, raised_risk, status, author, approver, approved_at, rejection_reason. The overall risk is calculated from the hazards and `raised_risk` |
@@ -264,7 +300,7 @@ Speeds are stored in KCAS or as a Mach number, in both unit systems. Altitude an
 | `ftha_test_point` | ftha_id, test_point_id, snapshot_json (the point as it was when the FTHA was submitted) |
 | `ftha_hazard` | id, ftha_id, description, causes, effects, mitigations, minimizing_procedures, emergency_procedures, severity, probability and risk both before and after mitigation, library_hazard_id, library_version |
 | `test_card` | id, program_id, card_number, test_point_id (unique), tolerances, procedure_steps, data_to_record, limits, abort_criteria |
-| `flight` | id, program_id, flight_number, planned_date, configuration_id, pilot, copilot, fte, status, buildup_ack, buildup_ack_by, takeoff_weight_kg, fuel_kg, takeoff_utc, landing_utc, debrief_summary. `buildup_ack` holds the order and risks that were acknowledged, so a change asks again |
+| `flight` | id, program_id, flight_number, planned_date, aircraft_id, configuration_id, pilot, copilot, fte, status, buildup_ack, buildup_ack_by, takeoff_weight_kg, fuel_kg, takeoff_utc, landing_utc, debrief_summary. `buildup_ack` holds the order and risks that were acknowledged, so a change asks again |
 | `flight_test_card` | flight_id, test_card_id, sequence_order. These rows, in order, are the flight's test sequence |
 | `test_point_log` | id, flight_id, test_card_id, on_condition_start_utc, on_condition_end_utc, result, pilot_comments, fte_comments, anomalies, snapshot_json (the card as it was flown) |
 | `flight_log_entry` | id, flight_id, timestamp_utc, text |
@@ -274,26 +310,34 @@ Speeds are stored in KCAS or as a Mach number, in both unit systems. Altitude an
 
 | Table | Key columns |
 |---|---|
-| `technique` | code, name, description (`STALL`, `ACCEL`, `CLIMB`, `TO`, `LDG`, `LEVEL`, `SYS`). The code starts each test point ID |
+| `technique` | code, name, description (`STALL`, `ACCEL`, `CLIMB`, `TO`, `LDG`, `LEVEL`, `SYS`, `CAL`, `PROP`, `DIVE`). The code starts each test point ID |
 | `hazard` | id, hl_number, version, description, causes, effects, mitigations, emergency_procedures, default_severity, default_probability, active |
 | `hazard_tag` | hazard_id, tag_type (technique, flight_phase, envelope_region, aircraft_category, system), tag_value. The technique `ALL` marks a general hazard |
 | `hazard_history` | hazard_id, version, snapshot_json, changed_by, changed_at |
 
 The `technique` table is the single controlled list used by both test points and hazards (SRS-TP-004).
 
+### 8.3 Crew database (`crew.db`)
+
+| Table | Key columns |
+|---|---|
+| `crew_member` | id, name (unique), callsign, function, affiliation, notes, active |
+
 ## 9. User interface
 
-Main window with a navigation list on the left following the workflow order, and a header showing the active program, the open screen ("Program › Screen") and the "acting as" name and role (SRS-NFR-005).
+Main window with a navigation list on the left in four sections: Test program (Program, Overview), Planning (Requirements, Test points, Hazard analysis, Test cards), Flight (Sequence, Flight log, Reports) and Databases (Aircraft, Crew, Hazard library). The app starts on the Program screen. The window also has a header showing the active program, the open screen ("Program › Screen") and the "acting as" name and role (SRS-NFR-005).
 
 The app uses Qt's Fusion style with a light theme on every system, set once in `ui/theme.py`. Each screen has one primary button in blue.
 
 | Screen | Main content |
 |---|---|
 | Overview | Counts of requirements by status, a button for each workflow screen, latest status changes (SRS-PRG-006) |
-| Program | Program details, configurations, limits, risk matrix editor; load the sample program; back up |
-| Requirements | Table of FTRs with status filter; detail form; Accept / Return buttons |
-| Test points | Table + envelope plot side by side; "new from requirement" and grid generator; details with edit, delete and prerequisites |
-| Hazard analysis | List of FTHAs; editor with suggested hazards panel, risk matrix widget, Submit / Approve / Reject |
+| Program | Program details with aircraft and limits, configurations; load the sample program; back up |
+| Requirements | Tree with status filter: document, its tests, their points (a typed requirement is one row); detail form; review of a test or a whole document; Accept / Return buttons; edit and delete while Submitted; import from PDF with a preview |
+| Test points | Table + envelope plot side by side; "new from requirement" and grid generator; filter by status and requirement; details with edit, delete and prerequisites; test matrix with CSV export of the rows shown or the whole program |
+| Hazard analysis | List of FTHAs; editor with suggested hazards panel, risk matrix of the program, Submit / Approve / Reject |
+| Aircraft | Shared list of aircraft; add, edit, retire |
+| Crew | Pilots and flight test engineers; add, edit, retire |
 | Hazard library | Browse, edit, retire library hazards |
 | Test cards | Table of cards; create a card from a test point; edit procedure, limits and abort criteria; badge when the FTHA is not approved |
 | Sequence | Flights on the left; add test cards to a flight's sequence and order them; gate messages and warnings shown inline; export one PDF with all the cards |
@@ -309,7 +353,7 @@ Status is shown as a text badge with colour, never colour alone.
 | Test sequence with its test cards | `documents/sequence_pdf.py` | One PDF, A5 portrait: summary page, then one page or more per card in sequence order; large type for conditions and limits |
 | FTHA | `documents/ftha_pdf.py` | A4 landscape; hazard table, risk summary, approval block |
 | Post-flight report | `documents/post_flight_report.py` | A4/Letter; summary counts, points table, anomalies, repeats, FTR changes, debrief |
-| Traceability CSV | `documents/csv_export.py` | UTF-8 |
+| Traceability and test matrix CSV | `documents/csv_export.py` | UTF-8 |
 
 Each document builder takes plain data objects from the services (not database rows), so it can be tested with sample data alone. The page size of the report (A4 or Letter) is chosen on the Reports screen. Each PDF states that it holds synthetic data and is not for real flight operations.
 
@@ -348,13 +392,14 @@ Test names include the SRS ID, e.g. `test_SRS_SEQ_003_gate_blocks_unapproved_tha
 | # | Decision | Alternatives considered | Reason |
 |---|---|---|---|
 | D-1 | PySide6 for the UI | Electron, Tauri, Tkinter, Flet | Python, native on both OSes, strong tables and plots |
-| D-2 | Two SQLite databases (program, hazard library) | One database; server database | Library is reusable across programs; single-user app needs no server |
+| D-2 | Separate SQLite databases (program, hazard library, crew) | One database; server database | Library and crew are reusable across programs, and crew holds personal data; single-user app needs no server |
 | D-3 | Copy library hazards into the FTHA | Link by ID | An approved FTHA must not change when the library changes |
 | D-4 | Rules in the service layer, not the UI | Rules in forms | Testable, cannot be bypassed |
 | D-5 | ReportLab for PDFs | HTML → PDF (WeasyPrint), Qt print | Precise kneeboard layout; fewer native dependencies to package |
 | D-6 | FTHA revisions as new rows | Edit in place with history | Approved safety records stay untouched |
 | D-7 | No in-app AI in Phase 1 | LLM features with API key | Offline, free, deterministic; AI appears as AI-assisted development and in later phases |
 | D-8 | Test card is its own record; a sequence is an ordered list of cards | Cards generated on the fly from points on a flight | Matches how FTEs work; a card can be prepared early and reused when a point is repeated |
+| D-9 | pdfplumber to read requirement PDFs | pypdf; an LLM | Reads table cells from their ruled lines, so text cannot slip into the wrong column. Offline and deterministic. pypdf joins neighbouring cells |
 
 ## 16. Phase 2 hooks
 
@@ -372,4 +417,4 @@ The design leaves room for Phase 2 without changes to Phase 1 tables:
 | 1.0 | 2026-12-23 | Approved. Test cards are their own records and come before the sequence; the sequence PDF includes all its cards (D-8) |
 | 1.1 | 2026-12-24 | Approved. `audit_log` gains `user_role`, because SRS 2.2 stores the role with each action. Requirement weight and CG columns named with their units. Storage of speeds stated. Overview screen and light theme added. The condition columns of `flight_test_requirement` may be empty |
 | 1.2 | 2026-12-24 | Approved. Test points: readable IDs with a counter, required runs, Flown → Ready/Planned, technique codes, Mach to KCAS conversion, and a separate migration folder for the hazard library |
-| 1.3 | 2026-12-24 | Draft. Tables for hazard analysis, library hazards, cards, flights and logs brought in line with the code. Safety gate moved to `coverage.py`. Envelope regions defined. Closing a flight is the FTE's confirmation. Sample program, backup and RTM tool added. Left out for now: opening another program file, drag and drop in the sequence, and previews of PDFs |
+| 1.3 | 2026-12-24 | Draft. Tables for hazard analysis, library hazards, cards, flights and logs brought in line with the code. Safety gate moved to `coverage.py`. Envelope regions defined. Closing a flight is the FTE's confirmation. Sample program, backup and RTM tool added. Left out for now: opening another program file, drag and drop in the sequence, and previews of PDFs. After the first review: aircraft and crew added, navigation in sections, limits shown with the program details, risk matrix moved to the Hazard analysis screen, app icon. Import of requirements from PDF and test matrix (7.6, D-9) |

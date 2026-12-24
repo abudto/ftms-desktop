@@ -7,12 +7,20 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from ftms.data.program_models import CardRow, FlightCardRow, FlightRow, PointRow, PrerequisiteRow
+from ftms.data.program_models import (
+    CardRow,
+    FlightCardRow,
+    FlightRow,
+    PointRow,
+    PrerequisiteRow,
+    ProgramAircraftRow,
+)
 from ftms.domain.errors import NotFoundError, ValidationError
 from ftms.domain.people import Actor
 from ftms.domain.risk import RiskLevel
 from ftms.domain.statuses import FlightStatus, PointResult, TestPointStatus
 from ftms.services import audit, coverage
+from ftms.services.aircraft import Aircraft, aircraft_from_row
 from ftms.services.inputs import FlightInput
 from ftms.services.programs import writable_program
 from ftms.services.requirements import check_configuration
@@ -34,6 +42,7 @@ class Flight:
     id: int
     number: str
     planned_date: date
+    aircraft: Aircraft
     configuration_id: int | None
     configuration_name: str | None
     pilot: str
@@ -75,6 +84,7 @@ class SequenceService:
         with self._sessions.begin() as session:
             writable_program(session, program_id)
             _check_number(session, program_id, content.flight_number)
+            _check_aircraft(session, program_id, content.aircraft_id)
             check_configuration(session, program_id, content.configuration_id)
             row = FlightRow(
                 program_id=program_id,
@@ -93,6 +103,7 @@ class SequenceService:
             row = open_flight_row(session, flight_id)
             if content.flight_number != row.flight_number:
                 _check_number(session, row.program_id, content.flight_number)
+            _check_aircraft(session, row.program_id, content.aircraft_id)
             check_configuration(session, row.program_id, content.configuration_id)
             for name, value in content.model_dump().items():
                 setattr(row, name, value)
@@ -242,6 +253,7 @@ def flight_from_row(session: Session, row: FlightRow) -> Flight:
         id=row.id,
         number=row.flight_number,
         planned_date=row.planned_date,
+        aircraft=aircraft_from_row(row.aircraft),
         configuration_id=row.configuration_id,
         configuration_name=row.configuration.name if row.configuration else None,
         pilot=row.pilot,
@@ -263,6 +275,11 @@ def _check_number(session: Session, program_id: int, number: str) -> None:
     )
     if found is not None:
         raise ValidationError(f"Flight {number} already exists.")
+
+
+def _check_aircraft(session: Session, program_id: int, aircraft_id: int) -> None:
+    if session.get(ProgramAircraftRow, (program_id, aircraft_id)) is None:
+        raise ValidationError("Choose an aircraft of this program.")
 
 
 def _item(row: FlightRow, card_id: int) -> FlightCardRow:
@@ -328,7 +345,7 @@ def _prerequisites(session: Session, point_id: int) -> list[PointRow]:
     rows = [
         session.get_one(PointRow, row.requires_test_point_id) for row in _links(session, point_id)
     ]
-    return sorted(rows, key=lambda row: (row.technique_code, row.tp_number))
+    return sorted(rows, key=lambda row: (row.number_prefix, row.tp_number))
 
 
 def _depends_on(session: Session, point_id: int, other_id: int) -> bool:

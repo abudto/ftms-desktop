@@ -57,11 +57,11 @@ def test_SRS_SEQ_003_gate_message_is_shown_on_the_screen(window, context, fte):
     dialog = AddCardsDialog(context, fte, context.program, view.selected(), view)
     dialog.show()
     for row, card in enumerate(dialog.offered):
-        if card.point.number == "STALL-01":
+        if card.point.number == "FTR-002-01":
             dialog.table.item(row, 0).setCheckState(Qt.CheckState.Checked)
     dialog.accept()
     assert dialog.isVisible()
-    assert "STALL-01 is covered by THA-003 rev 0, which is Draft." in dialog.message.text()
+    assert "FTR-002-01 is covered by THA-003 rev 0, which is Draft." in dialog.message.text()
     assert len(view.selected().items) == 2
 
 
@@ -71,9 +71,9 @@ def test_from_sequence_to_report(window, context, shown, save_as, fte):
     sequence.table.selectRow(1)
     sequence.cards.selectRow(1)
     sequence.up_button.click()
-    assert "needs ACCEL-02 first" in sequence.warnings.text()
+    assert "needs FTR-001-02 first" in sequence.warnings.text()
     sequence.down_button.click()
-    assert sequence.cards.item(1, 2).text().startswith("ACCEL-03")
+    assert sequence.cards.item(1, 2).text().startswith("FTR-001-03")
     path = save_as("sequence.pdf")
     sequence.pdf_button.click()
     assert path.read_bytes().startswith(b"%PDF")

@@ -14,6 +14,7 @@ from ftms.data.program_models import (
 )
 from ftms.domain.errors import SafetyGateError
 from ftms.domain.statuses import FlightStatus, FthaStatus
+from ftms.services.numbers import point_number
 
 
 def tha_number(row: FthaRow) -> str:
@@ -40,7 +41,7 @@ def why_not_approved(session: Session, point_id: int) -> str | None:
     if row is not None and row.status == FthaStatus.APPROVED:
         return None
     point = session.get_one(PointRow, point_id)
-    number = f"{point.technique_code}-{point.tp_number:02d}"
+    number = point_number(point)
     if row is None:
         return f"{number} is not covered by a hazard analysis."
     return f"{number} is covered by {tha_number(row)} rev {row.revision}, which is {row.status}."

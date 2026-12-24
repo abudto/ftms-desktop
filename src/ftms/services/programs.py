@@ -6,8 +6,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ftms.data.program_models import (
+    AircraftRow,
     AuditRow,
     ConfigurationRow,
+    FlightRow,
+    ProgramAircraftRow,
     ProgramLimitsRow,
     ProgramRow,
     RiskMatrixCellRow,
@@ -16,6 +19,7 @@ from ftms.domain.errors import ArchivedProgramError, NotFoundError, ValidationEr
 from ftms.domain.people import Actor
 from ftms.domain.risk import DEFAULT_RISK_MATRIX, Probability, RiskMatrix, Severity
 from ftms.services import audit, coverage
+from ftms.services.aircraft import Aircraft, aircraft_from_row
 from ftms.services.inputs import ConfigurationInput, LimitsInput, ProgramInput
 from ftms.services.limits import read_limits
 from ftms.services.risk import read_risk_matrix, recalculate_open, risk_cells
@@ -25,6 +29,7 @@ from ftms.services.risk import read_risk_matrix, recalculate_open, risk_cells
 class Program:
     id: int
     details: ProgramInput
+    aircraft: tuple[Aircraft, ...]
     archived: bool
 
 
@@ -70,8 +75,13 @@ class ProgramService:
         """Create a program with the default risk matrix, and return its ID."""
         with self._sessions.begin() as session:
             _check_program_name(session, details.name)
-            row = ProgramRow(**details.model_dump(), archived=False, **audit.created(actor))
+            row = ProgramRow(
+                **details.model_dump(exclude={"aircraft_ids"}),
+                archived=False,
+                **audit.created(actor),
+            )
             session.add(row)
+            _set_aircraft(session, row, details.aircraft_ids, actor)
             session.flush()
             session.add(ProgramLimitsRow(program_id=row.id, **audit.created(actor)))
             for (severity, probability), level in DEFAULT_RISK_MATRIX.items():
@@ -92,7 +102,8 @@ class ProgramService:
             row = writable_program(session, program_id)
             if details.name != row.name:
                 _check_program_name(session, details.name)
-            for name, value in details.model_dump().items():
+            _set_aircraft(session, row, details.aircraft_ids, actor)
+            for name, value in details.model_dump(exclude={"aircraft_ids"}).items():
                 setattr(row, name, value)
             audit.mark_updated(row, actor)
 
@@ -178,7 +189,36 @@ class ProgramService:
 
 
 def _program(row: ProgramRow) -> Program:
-    return Program(row.id, ProgramInput.model_validate(row), row.archived)
+    aircraft = tuple(aircraft_from_row(link.aircraft) for link in row.aircraft_links)
+    return Program(row.id, ProgramInput.model_validate(row), aircraft, row.archived)
+
+
+def _set_aircraft(
+    session: Session, row: ProgramRow, aircraft_ids: tuple[int, ...], actor: Actor
+) -> None:
+    """Link the program to these aircraft (SRS-AC-002)."""
+    old = {link.aircraft_id: link for link in row.aircraft_links}
+    for aircraft_id, link in old.items():
+        if aircraft_id not in aircraft_ids:
+            flight = session.scalar(
+                select(FlightRow.flight_number).where(
+                    FlightRow.program_id == row.id, FlightRow.aircraft_id == aircraft_id
+                )
+            )
+            if flight is not None:
+                raise ValidationError(
+                    f"{link.aircraft.registration} is used in flight {flight}, "
+                    "so it cannot be removed from the program."
+                )
+            row.aircraft_links.remove(link)
+    for aircraft_id in dict.fromkeys(aircraft_ids):
+        if aircraft_id not in old:
+            aircraft = session.get(AircraftRow, aircraft_id)
+            if aircraft is None or not aircraft.active:
+                raise ValidationError("Choose aircraft that are in the aircraft list.")
+            row.aircraft_links.append(
+                ProgramAircraftRow(aircraft_id=aircraft_id, **audit.created(actor))
+            )
 
 
 def _check_program_name(session: Session, name: str) -> None:

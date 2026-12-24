@@ -204,7 +204,12 @@ class CardDialog(FormDialog):
         if self._card is not None:
             return
         values = self._context.cards.prefill(point.id)
-        for name, field in (("data_to_record", self.data), ("limits", self.limits)):
+        fields = {
+            "procedure_steps": self.procedure,
+            "data_to_record": self.data,
+            "limits": self.limits,
+        }
+        for name, field in fields.items():
             if field.toPlainText() in ("", self._filled.get(name)):
                 field.setPlainText(values[name])
         self._filled = values

@@ -29,8 +29,8 @@ def test_SRS_SEQ_008_sequence_pdf_has_a_summary_and_every_card_in_order(services
     write_sequence_pdf(path, sample, services.flights.for_document(flight.id))
     summary, first, second = pages(path)
     assert "Test sequence, flight F002" in summary
-    assert summary.index("ACCEL-02") < summary.index("ACCEL-03")
-    for text, position, number in ((first, 1, "ACCEL-02"), (second, 2, "ACCEL-03")):
+    assert summary.index("FTR-001-02") < summary.index("FTR-001-03")
+    for text, position, number in ((first, 1, "FTR-001-02"), (second, 2, "FTR-001-03")):
         assert "Flight F002" in text and f"Card {position} of 2" in text and number in text
     assert "20,000 ft" in first and "THA-001 rev 0, risk Low" in first
     assert "1. Trim in level flight" in first and "±200 ft" in first
@@ -78,7 +78,7 @@ def test_SRS_RPT_002_report_contains_every_part(services, sample, tmp_path, page
         "Planned Flown Good Repeat Abort No-test 3 3 2 1 0 0",
         "must be repeated",
         "Fuel flow reading on engine 2",
-        "ACCEL-02: Level acceleration, cruise (Repeat)",
+        "FTR-001-02: Level acceleration, cruise (Repeat)",
         "FTR-003: Radio function in flight, Planned to Satisfied",
         "Light turbulence",
     ):
@@ -108,16 +108,19 @@ def test_SRS_TRC_002_matrix_can_be_filtered_and_exported(services, sample, tmp_p
     trace = services.traceability
     rows = trace.rows(sample.id)
     assert len(rows) == 6
-    repeated = next(row for row in rows if row.point == "ACCEL-02")
+    repeated = next(row for row in rows if row.point == "FTR-001-02")
     assert repeated.flights == (("F001", "Repeat"), ("F002", "Not logged"))
     assert repeated.ftha == "THA-001 rev 0 (Approved)"
     assert {row.point for row in trace.rows(sample.id, requirement="FTR-002")} == {
-        "STALL-01",
-        "STALL-02",
+        "FTR-002-01",
+        "FTR-002-02",
     }
     cleared = trace.rows(sample.id, status=TestPointStatus.CLEARED)
-    assert {row.point for row in cleared} == {"ACCEL-01", "SYS-01"}
-    assert {row.point for row in trace.rows(sample.id, flight="F002")} == {"ACCEL-02", "ACCEL-03"}
+    assert {row.point for row in cleared} == {"FTR-001-01", "FTR-003-01"}
+    assert {row.point for row in trace.rows(sample.id, flight="F002")} == {
+        "FTR-001-02",
+        "FTR-001-03",
+    }
 
     path = tmp_path / "matrix.csv"
     write_traceability_csv(path, rows)

@@ -1,5 +1,5 @@
 from ftms.domain.statuses import RequirementStatus
-from ftms.services.inputs import ProgramInput, RequirementInput
+from ftms.services.inputs import RequirementInput
 
 
 def test_SRS_PRG_006_counts_requirements_by_status(
@@ -20,10 +20,9 @@ def test_SRS_PRG_006_counts_requirements_by_status(
 
 
 def test_SRS_PRG_006_latest_activity_is_newest_first_and_per_program(
-    overview, programs, requirements, program, ftr_required, engineer, fte
+    overview, programs, requirements, program, other_program, ftr_required, engineer, fte
 ):
-    details = ProgramInput(name="Other", aircraft_type="DX-2", aircraft_serial="SN 002")
-    other = programs.create(details, engineer)
+    other = other_program
     content = RequirementInput(**ftr_required)
     # Record IDs 1 and 2 exist in both tables, so a mix-up between tables would show here.
     requirements.submit(other, content, engineer)

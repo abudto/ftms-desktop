@@ -111,7 +111,7 @@ class HazardService:
             rows = session.scalars(
                 select(PointRow)
                 .where(PointRow.program_id == program_id, free | PointRow.id.in_(own))
-                .order_by(PointRow.technique_code, PointRow.tp_number)
+                .order_by(PointRow.number_prefix, PointRow.tp_number)
             )
             return [point_from_row(row) for row in rows]
 

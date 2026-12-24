@@ -36,6 +36,7 @@ from ftms.ui.views.hazard_dialogs import (
     SuggestionsDialog,
     risk_text,
 )
+from ftms.ui.views.program_dialogs import RiskMatrixDialog
 from ftms.ui.widgets.actor_dialog import ensure_actor
 from ftms.ui.widgets.export import save_document
 from ftms.ui.widgets.records import NOT_SPECIFIED, fields_html, history_html, record_table
@@ -57,7 +58,9 @@ class HazardView(QWidget):
         self.new_button.clicked.connect(self._new)
         top = QHBoxLayout()
         top.addWidget(self.show_old)
+        self.matrix_button = _button("Risk matrix…", self._show_matrix)
         top.addStretch()
+        top.addWidget(self.matrix_button)
         top.addWidget(self.new_button)
         self.notice = QLabel()
         self.notice.setObjectName("notice")
@@ -126,6 +129,7 @@ class HazardView(QWidget):
             self.notice.setText("This program is archived. It can only be read.")
         self.notice.setVisible(not writable)
         self.new_button.setEnabled(writable)
+        self.matrix_button.setEnabled(program is not None)
         self._show_selected()
 
     def selected(self) -> Ftha | None:
@@ -195,6 +199,13 @@ class HazardView(QWidget):
         program = self._context.program
         if program is not None and (actor := ensure_actor(self._context, self)):
             FthaDialog(self._context, actor, program, parent=self).exec()
+
+    def _show_matrix(self) -> None:
+        program = self._context.program
+        if program is None:
+            return
+        actor = None if program.archived else ensure_actor(self._context, self)
+        RiskMatrixDialog(self._context, actor, program, self).exec()
 
     def _ready(self) -> tuple[Ftha, Program, Actor] | None:
         ftha, program = self.selected(), self._context.program

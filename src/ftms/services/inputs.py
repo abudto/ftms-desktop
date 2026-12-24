@@ -8,6 +8,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 
 from ftms.domain.envelope import Region
 from ftms.domain.errors import ValidationError
+from ftms.domain.people import Affiliation, CrewFunction
 from ftms.domain.requirements import Discipline, Priority, SpeedType
 from ftms.domain.risk import Probability, RiskLevel, Severity
 from ftms.domain.statuses import PointResult
@@ -27,11 +28,31 @@ class ProgramInput(InputModel):
     """SRS-PRG-001 and SRS-PRG-005."""
 
     name: Text = Field(title="Program name")
-    aircraft_type: Text = Field(title="Aircraft type")
-    aircraft_serial: Text = Field(title="Serial or registration")
+    aircraft_ids: tuple[int, ...] = Field(min_length=1, title="At least one aircraft")
     description: str = Field("", title="Description")
     objectives: str = Field("", title="Objectives")
     unit_system: UnitSystem = Field(UnitSystem.SI, title="Units")
+
+
+class AircraftInput(InputModel):
+    """An aircraft of the shared list (SRS-AC-001)."""
+
+    aircraft_type: Text = Field(title="Aircraft type")
+    registration: Text = Field(title="Registration")
+    serial_number: str = Field("", title="Serial number")
+    max_weight_kg: float | None = Field(None, gt=0, title="Maximum takeoff weight")
+    fuel_capacity_kg: float | None = Field(None, gt=0, title="Fuel capacity")
+    notes: str = Field("", title="Notes")
+
+
+class CrewInput(InputModel):
+    """A member of the crew list (SRS-CREW-002)."""
+
+    name: Text = Field(title="Name")
+    callsign: str = Field("", title="Callsign")
+    function: CrewFunction = Field(title="Function")
+    affiliation: Affiliation | None = Field(None, title="Affiliation")
+    notes: str = Field("", title="Notes")
 
 
 class ConfigurationInput(InputModel):
@@ -81,6 +102,8 @@ class RequirementInput(InputModel):
     success_criteria: Text = Field(title="Success criteria")
     priority: Priority = Field(title="Priority")
     cert_reference: str = Field("", title="Certification reference")
+    procedure: str = Field("", title="Test procedure")
+    prerequisites: str = Field("", title="Prerequisites")
 
     @model_validator(mode="after")
     def _check_ranges(self) -> Self:
@@ -88,10 +111,9 @@ class RequirementInput(InputModel):
         return self
 
 
-class PointInput(InputModel):
-    """A test point (SRS-TP-002). A condition that is not specified is None."""
+class PointContent(InputModel):
+    """A test point without its links, as proposed by an imported requirement (SRS-FTR-011)."""
 
-    requirement_ids: tuple[int, ...] = Field(min_length=1, title="At least one requirement")
     technique_code: Text = Field(title="Test technique")
     title: Text = Field(title="Title")
     alt_m: float | None = Field(None, title="Altitude")
@@ -102,9 +124,17 @@ class PointInput(InputModel):
     cg_pct_mac: float | None = Field(None, title="CG")
     cg_label: CgLabel | None = Field(None, title="CG label")
     configuration_id: int | None = Field(None, title="Configuration")
+    condition_ref: str = Field("", title="Condition ID")
+    test_conditions: str = Field("", title="Conditions from the requirement")
     data_requirements: str = Field("", title="Data requirements")
     notes: str = Field("", title="Notes")
     runs_required: int = Field(1, ge=1, le=99, title="Good runs required")
+
+
+class PointInput(PointContent):
+    """A test point (SRS-TP-002). A condition that is not specified is None."""
+
+    requirement_ids: tuple[int, ...] = Field(min_length=1, title="At least one requirement")
 
 
 class FthaInput(InputModel):
@@ -162,6 +192,7 @@ class FlightInput(InputModel):
 
     flight_number: Text = Field(title="Flight number")
     planned_date: date = Field(title="Planned date")
+    aircraft_id: int = Field(title="Aircraft")
     configuration_id: int | None = Field(None, title="Configuration")
     pilot: Text = Field(title="Pilot")
     copilot: str = Field("", title="Co-pilot")

@@ -7,14 +7,16 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from ftms.domain.errors import ValidationError
-from ftms.domain.people import Actor, Role
+from ftms.domain.people import Actor, Affiliation, CrewFunction, Role
 from ftms.domain.risk import Probability, Severity
 from ftms.domain.statuses import PointResult
 from ftms.domain.units import Quantity, UnitSystem, to_si
 from ftms.services.container import Services
 from ftms.services.inputs import (
+    AircraftInput,
     CardInput,
     ConfigurationInput,
+    CrewInput,
     FlightInput,
     FlightLogInput,
     FthaInput,
@@ -45,11 +47,12 @@ def load_sample(services: Services) -> int:
     """Create the sample program and return its ID."""
     if any(program.details.name == NAME for program in services.programs.all()):
         raise ValidationError("The sample program is loaded already.")
+    aircraft = [_aircraft(services, registration) for registration in ("SN 001", "SN 002")]
+    _crew(services)
     program = services.programs.create(
         ProgramInput(
             name=NAME,
-            aircraft_type="DX-1 demonstrator",
-            aircraft_serial="SN 001",
+            aircraft_ids=tuple(aircraft),
             description="Invented twin-engine business jet.",
             objectives="Show every step from requirement to post-flight report.",
             unit_system=UnitSystem.IMPERIAL,
@@ -122,15 +125,43 @@ def load_sample(services: Services) -> int:
     services.flights.set_prerequisites(accelerations[1], [accelerations[0]], _FTE)
     services.flights.set_prerequisites(accelerations[2], [accelerations[1]], _FTE)
 
-    first = _flight(services, program, "F001", date(2026, 12, 21), cruise)
+    first = _flight(services, program, "F001", date(2026, 12, 21), aircraft[0], cruise)
     for point in (*checks, accelerations[0], accelerations[1]):
         services.flights.add_card(first, cards[point], _FTE)
     _log_first_flight(services, first, cruise, [cards[p] for p in (*checks, *accelerations[:2])])
 
-    second = _flight(services, program, "F002", date(2026, 12, 29), cruise)
+    second = _flight(services, program, "F002", date(2026, 12, 29), aircraft[1], cruise)
     for point in accelerations[1:]:
         services.flights.add_card(second, cards[point], _FTE)
     return program
+
+
+def _aircraft(services: Services, registration: str) -> int:
+    """The aircraft with this registration. It may be in the list already."""
+    content = AircraftInput(
+        aircraft_type="DX-1 demonstrator",
+        registration=registration,
+        max_weight_kg=_lb(36_000),
+        fuel_capacity_kg=_lb(12_000),
+        notes="Invented aircraft of the sample program.",
+    )
+    for item in services.aircraft.find(include_retired=True):
+        if item.name == f"{content.aircraft_type}, {registration}":
+            services.aircraft.set_active(item.id, True, _FTE)
+            return item.id
+    return services.aircraft.create(content, _FTE)
+
+
+def _crew(services: Services) -> None:
+    known = {member.content.name for member in services.crew.find(include_retired=True)}
+    for name, function in (
+        ("Pat Pilot", CrewFunction.PILOT),
+        ("Chris Crew", CrewFunction.PILOT),
+        (_FTE.name, CrewFunction.FTE),
+    ):
+        if name not in known:
+            content = CrewInput(name=name, function=function, affiliation=Affiliation.COMPANY)
+            services.crew.create(content, _FTE)
 
 
 def _requirements(
@@ -263,17 +294,19 @@ def _card(services: Services, point: int) -> int:
     filled = services.cards.prefill(point)
     content = CardInput(
         tolerances="Altitude ±200 ft, speed ±5 KCAS",
-        procedure_steps=steps,
         abort_criteria=abort,
-        **filled,
+        **{**filled, "procedure_steps": steps},
     )
     return services.cards.create(point, content, _FTE)
 
 
-def _flight(services: Services, program: int, number: str, day: date, configuration: int) -> int:
+def _flight(
+    services: Services, program: int, number: str, day: date, aircraft: int, configuration: int
+) -> int:
     content = FlightInput(
         flight_number=number,
         planned_date=day,
+        aircraft_id=aircraft,
         configuration_id=configuration,
         pilot="Pat Pilot",
         copilot="Chris Crew",

@@ -1,4 +1,4 @@
-"""Program screen: details, configurations, limits and risk matrix (SRS section 3.1)."""
+"""Program screen: details with aircraft and limits, and configurations (SRS section 3.1)."""
 
 import sqlite3
 from datetime import date
@@ -10,11 +10,13 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -24,21 +26,18 @@ from PySide6.QtWidgets import (
 
 from ftms.domain.errors import FtmsError
 from ftms.domain.people import Actor
-from ftms.domain.risk import Probability, Severity
 from ftms.domain.units import from_si
+from ftms.services.aircraft import fleet_text
 from ftms.services.programs import Configuration, Program
 from ftms.services.sample import NAME as SAMPLE_NAME
 from ftms.services.sample import load_sample
 from ftms.ui.context import AppContext
-from ftms.ui.theme import RISK_COLOURS, coloured_item, make_primary
+from ftms.ui.theme import make_primary
 from ftms.ui.views.program_dialogs import (
     ConfigurationDialog,
     LimitsDialog,
     ProgramDialog,
-    RiskMatrixDialog,
     limit_labels,
-    probability_label,
-    severity_label,
 )
 from ftms.ui.widgets.actor_dialog import ensure_actor
 
@@ -90,24 +89,29 @@ class ProgramView(QWidget):
         self.limits_button = QPushButton("Edit limits…")
         self.limits_button.clicked.connect(self._edit_limits)
 
-        self.matrix = _table([severity_label(severity) for severity in Severity])
-        self.matrix.verticalHeader().show()
-        self.matrix.setRowCount(len(Probability))
-        self.matrix.setVerticalHeaderLabels([probability_label(p) for p in Probability])
-        self.matrix.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.matrix_button = QPushButton("Edit risk matrix…")
-        self.matrix_button.clicked.connect(self._edit_matrix)
-
         self.tabs = QTabWidget()
-        self.tabs.addTab(_page(self.details, self.edit_button), "Details")
+        details_page = QWidget()
+        details_layout = QVBoxLayout(details_page)
+        details_layout.addLayout(self.details)
+        details_layout.addWidget(self.edit_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        limits_heading = QLabel("Limits")
+        limits_heading.setObjectName("section")
+        details_layout.addSpacing(12)
+        details_layout.addWidget(limits_heading)
+        details_layout.addLayout(self.limits)
+        details_layout.addWidget(self.limits_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        details_layout.addStretch()
+        details_area = QScrollArea()
+        details_area.setWidgetResizable(True)
+        details_area.setFrameShape(QFrame.Shape.NoFrame)
+        details_area.setWidget(details_page)
+        self.tabs.addTab(details_area, "Details")
         self.tabs.addTab(
             _page(
                 self.configurations, self.add_configuration_button, self.edit_configuration_button
             ),
             "Configurations",
         )
-        self.tabs.addTab(_page(self.limits, self.limits_button), "Limits")
-        self.tabs.addTab(_page(self.matrix, self.matrix_button), "Risk matrix")
 
         layout = QVBoxLayout(self)
         layout.addLayout(top)
@@ -163,8 +167,7 @@ class ProgramView(QWidget):
             self.details,
             [
                 ("Program name", details.name),
-                ("Aircraft type", details.aircraft_type),
-                ("Serial or registration", details.aircraft_serial),
+                ("Aircraft", fleet_text(program.aircraft)),
                 ("Description", details.description),
                 ("Objectives", details.objectives),
                 ("Units", details.unit_system.value),
@@ -190,13 +193,6 @@ class ProgramView(QWidget):
             rows.append((label, text))
         _fill_form(self.limits, rows)
 
-        probabilities = list(Probability)
-        for (severity, probability), level in self._context.programs.risk_matrix(
-            program.id
-        ).items():
-            cell = coloured_item(level.name.capitalize(), RISK_COLOURS[level])
-            self.matrix.setItem(probabilities.index(probability), int(severity) - 1, cell)
-
     def _update_buttons(self) -> None:
         program = self._context.program
         editable = program is not None and not program.archived
@@ -205,7 +201,6 @@ class ProgramView(QWidget):
             self.edit_button,
             self.add_configuration_button,
             self.limits_button,
-            self.matrix_button,
         ):
             button.setEnabled(editable)
         selected = self._selected_configuration() is not None
@@ -252,11 +247,6 @@ class ProgramView(QWidget):
             program, actor = ready
             LimitsDialog(self._context, actor, program, self).exec()
 
-    def _edit_matrix(self) -> None:
-        if ready := self._ready_to_edit():
-            program, actor = ready
-            RiskMatrixDialog(self._context, actor, program, self).exec()
-
     def _archive(self) -> None:
         ready = self._ready_to_edit()
         if ready is None:
@@ -287,14 +277,10 @@ def _table(headers: list[str]) -> QTableWidget:
     return table
 
 
-def _page(content: QTableWidget | QFormLayout, *buttons: QPushButton) -> QWidget:
+def _page(content: QTableWidget, *buttons: QPushButton) -> QWidget:
     page = QWidget()
     layout = QVBoxLayout(page)
-    if isinstance(content, QFormLayout):
-        layout.addLayout(content)
-        layout.addStretch()
-    else:
-        layout.addWidget(content)
+    layout.addWidget(content)
     row = QHBoxLayout()
     for button in buttons:
         row.addWidget(button)

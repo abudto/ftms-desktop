@@ -1,5 +1,6 @@
 """Record stamps and the audit log (SRS-DATA-001, SRS-DATA-002)."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -45,11 +46,32 @@ def record_status(
     actor: Actor,
     comment: str | None = None,
 ) -> None:
+    _record(session, table, record_id, "status", old, new, actor, comment)
+
+
+def record_edit(
+    session: Session, table: str, record_id: int, fields: Iterable[str], actor: Actor
+) -> None:
+    """Which fields of a record were changed, without a change of status (SRS-FTR-015)."""
+    comment = f"Changed: {', '.join(fields)}"
+    _record(session, table, record_id, "content", None, "Edited", actor, comment)
+
+
+def _record(
+    session: Session,
+    table: str,
+    record_id: int,
+    field: str,
+    old: str | None,
+    new: str,
+    actor: Actor,
+    comment: str | None,
+) -> None:
     session.add(
         AuditRow(
             table_name=table,
             record_id=record_id,
-            field="status",
+            field=field,
             old_value=old,
             new_value=new,
             user_name=actor.name,
@@ -61,7 +83,7 @@ def record_status(
 
 
 def history(session: Session, table: str, record_id: int) -> list[AuditEntry]:
-    """Status changes of one record, oldest first."""
+    """Status changes and edits of one record, oldest first."""
     rows = session.scalars(
         select(AuditRow)
         .where(AuditRow.table_name == table, AuditRow.record_id == record_id)

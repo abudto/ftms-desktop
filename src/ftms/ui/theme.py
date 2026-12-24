@@ -4,10 +4,11 @@ A colour always comes with its text, never alone (SDD section 9).
 """
 
 from html import escape
+from pathlib import Path
 from typing import NamedTuple
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor, QPalette
+from PySide6.QtGui import QBrush, QColor, QIcon, QPalette
 from PySide6.QtWidgets import QApplication, QPushButton, QTableWidgetItem
 
 from ftms.domain.risk import RiskLevel
@@ -18,6 +19,8 @@ from ftms.domain.statuses import (
     RequirementStatus,
     TestPointStatus,
 )
+
+_ASSETS = Path(__file__).parent / "assets"
 
 
 class Colours(NamedTuple):
@@ -81,6 +84,9 @@ QLabel#notice { font-weight: bold; }
 
 QListWidget#navigation { background: white; border: none; border-right: 1px solid #DDE1E6; }
 QListWidget#navigation::item { padding: 9px 14px; }
+QListWidget#navigation::item:disabled {
+    color: #5B6470; font-size: 11px; font-weight: bold; padding: 12px 14px 3px 10px;
+}
 QListWidget#navigation::item:selected {
     background: #E3EEF9; color: #15548F; border-left: 3px solid #1F6FBF;
 }
@@ -113,6 +119,11 @@ def apply_theme(app: QApplication) -> None:
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#111827"))
     app.setPalette(palette)
     app.setStyleSheet(_STYLE)
+
+
+def app_icon() -> QIcon:
+    """The icon for windows and for the Dock or taskbar (SRS-NFR-008)."""
+    return QIcon(str(_ASSETS / "icon.png"))
 
 
 def make_primary(button: QPushButton) -> None:

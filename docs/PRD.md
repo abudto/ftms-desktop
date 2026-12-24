@@ -3,7 +3,7 @@
 **Project:** Flight Test Management System (FTMS), desktop app
 **Owner:** Achmad Budi Utomo
 **Version:** 1.3 (draft)
-**Date:** 2026-12-24
+**Date:** 2026-12-25
 **Status:** Version 1.2 approved by owner, 2026-12-24. Version 1.3 changes await the owner's review
 
 ---
@@ -29,7 +29,8 @@ In Phase 1 there is one person at the keyboard, who switches between these roles
 ## 3. Phase 1 workflows
 
 ### W1. Test program setup
-- Create a program: aircraft, registration/serial, configuration(s), program objectives.
+- Keep a shared list of aircraft (registration, type, serial, weights) and pick **one or more** for each program. A type certification program often flies two or more.
+- Create a program: aircraft, configuration(s), program objectives.
 - Enter limits: Vmo/Mmo, maximum altitude, weight and CG envelope, load factor limits.
 - See an overview of the program: counts by status, a way into each workflow step, and the latest activity.
 
@@ -37,10 +38,13 @@ In Phase 1 there is one person at the keyboard, who switches between these roles
 - A discipline engineer submits a requirement with: ID, title, discipline, requester, objective, parameters to measure, test conditions (altitude, speed, weight/CG, configuration; each one optional, because some tests, such as a systems check, do not depend on it), success criteria, priority, and certification reference (optional, e.g. a CS-25 or 14 CFR 25 paragraph).
 - Status flow: **Submitted → Under FTE review → Accepted / Returned → Planned → Satisfied**.
 - A returned requirement carries the FTE's reason.
+- While a requirement is Submitted, before its review starts, it can be edited or deleted, for example to correct a typing mistake or a wrong import. After that, changes go through a return.
+- Requirements can also be **imported from the engineering team's PDF**. One PDF is **one requirement** that holds several **tests**, and each test holds its **test points**: one for every condition to be flown. The app shows what it found, then stores the tests as Submitted with proposed test points. The FTE reviews the whole document at once or test by test. Accepting a test creates its points.
 
 ### W3. Test point matrix
 - Test points are created from accepted requirements, one at a time or as a grid of altitudes and speeds. Each point links to one or more requirement IDs.
-- Fields: point ID (from its technique, e.g. STALL-01), title, test technique/maneuver, altitude, Mach/KCAS, weight, CG, configuration (conditions are optional), data requirements, number of good runs required, status.
+- Fields: point ID (from its requirement, e.g. FTR-PERF-TC-TP-001-01: requirement FTR-PERF-TC, test 001, point 01), title, test technique/maneuver, altitude, Mach/KCAS, weight, CG, configuration (conditions are optional), data requirements, number of good runs required, status.
+- **Test matrix:** the points of a requirement with their conditions side by side, for planning and review. The matrix of the whole program can be exported to CSV.
 - Conditions can be changed only while a point is Planned, so an approved FTHA always covers the conditions that will be flown.
 - Status flow: **Planned → Ready (FTHA approved) → Scheduled (its card is in a sequence) → Flown → Cleared**. A Repeat, Abort or No-test result returns the point to Ready so it can be scheduled again. So does a Good result while more good runs are required.
 - Envelope plot: altitude vs speed, coloured by status.
@@ -62,7 +66,7 @@ In Phase 1 there is one person at the keyboard, who switches between these roles
 - Kneeboard page format.
 
 ### W6. Test sequence
-- A test sequence is the ordered set of **one or more test cards** for one planned flight (flight number, date, crew).
+- A test sequence is the ordered set of **one or more test cards** for one planned flight (flight number, date, aircraft, crew). The crew is picked from the crew list before the flight.
 - Order the cards in a build-up sequence (low to high risk and energy, inside to outside the envelope).
 - Prerequisites: a point can depend on other points being cleared first.
 - The app warns when the order breaks a prerequisite or goes against the risk build-up.
@@ -96,9 +100,12 @@ From one database, the following are produced or updated **without retyping**:
 | FR-REQ-01 | The user shall be able to submit a flight test requirement with the fields listed in W2. |
 | FR-REQ-02 | The system shall enforce the requirement status flow in W2. |
 | FR-REQ-03 | The system shall require a reason when a requirement is returned. |
+| FR-REQ-04 | The user shall be able to import flight test requirements from the engineering team's PDF, with their test conditions as proposed test points, and see each PDF as one requirement with its tests and points. |
+| FR-REQ-05 | The user shall be able to edit or delete a requirement before its review starts. |
 | FR-TP-01 | The user shall be able to create test points from an accepted requirement, with its conditions pre-filled. |
 | FR-TP-02 | Each test point shall link to at least one requirement. |
 | FR-TP-03 | The system shall show the test points on an altitude–speed envelope plot, coloured by status. |
+| FR-TP-04 | The system shall show and export a test matrix of the test points and their conditions. |
 | FR-HA-01 | The user shall be able to create an FTHA for one test point or a group of points. |
 | FR-HA-02 | The system shall suggest hazards from the hazard library that match the test points' metadata. |
 | FR-HA-03 | The system shall calculate each hazard's risk level from severity and probability using a configurable risk matrix. |
@@ -113,11 +120,13 @@ From one database, the following are produced or updated **without retyping**:
 | FR-LOG-02 | Logging a point's result shall update the point's status and its requirement's status. |
 | FR-RPT-01 | The system shall generate a post-flight report PDF from the test log. |
 | FR-TRC-01 | The system shall show a traceability matrix from requirement to result. |
+| FR-AC-01 | The user shall be able to keep a list of aircraft, use one or more in a program, and pick one for each flight. |
+| FR-CREW-01 | The user shall be able to keep a list of crew members and pick the pilot, co-pilot and FTE of a flight from it. |
 | FR-DAT-01 | The system shall include a sample program made of synthetic data, for demos. |
 
 ## 6. Data architecture (proposed decision)
 
-Two SQLite databases:
+Three SQLite databases:
 
 | Database | Contents | Why separate |
 |---|---|---|
@@ -129,6 +138,8 @@ How they connect:
 1. When an FTHA is created, the app queries the library using the test points' metadata.
 2. The FTE picks hazards, and each is **copied** into the program database, with a reference to its library ID and version.
 3. The FTE then edits the copy for this program and submits it for approval.
+
+The **crew database** `crew.db` holds pilots and flight test engineers. It is separate because crew members work on several programs, and it holds personal data. A flight stores the **names** of its crew, so an old flight log does not change when the crew list does.
 
 **Why copy instead of link:** an approved FTHA must not change if the library is edited later. Each copy is a snapshot of what was approved and when.
 
@@ -182,6 +193,7 @@ Accepted with the approval of these documents on 2026-12-23.
 | Q1 | Risk matrix | 5 × 5, editable per program (SRS 3.4, SDD 6.4) |
 | Q2 | First test techniques in the hazard library | Stall, level acceleration, climb/sawtooth climb, takeoff/landing performance |
 | Q3 | Test card layout | One test point per card; a sequence holds one or more cards |
+| Q4 | Requirements as PDF from the engineering team | Read by the app in the format of the owner's example of 2026-12-25: one PDF is one requirement; its tests have sections with fixed headings and a test conditions matrix (SRS-FTR-009 to -014, SDD 7.6). A test point is one flown condition. Points are created when the FTE accepts the test |
 
 ## 12. Change history
 
@@ -191,4 +203,4 @@ Accepted with the approval of these documents on 2026-12-23.
 | 1.0 | 2026-12-23 | Approved. Test cards now come before the test sequence; a sequence holds one or more cards, and its PDF includes them |
 | 1.1 | 2026-12-24 | Approved. Test conditions of a requirement are optional (W2). Program overview added (W1, FR-PRG-02) |
 | 1.2 | 2026-12-24 | Approved. W3: readable point IDs, optional conditions, required runs, and conditions locked once a point is Ready |
-| 1.3 | 2026-12-24 | Draft. W4: risk before and after mitigation, and conditions locked on submission |
+| 1.3 | 2026-12-24 | Draft. W4: risk before and after mitigation, and conditions locked on submission. After the first review: aircraft list with several aircraft per program, crew database (FR-AC-01, FR-CREW-01). Import of requirements from PDF and the test matrix (FR-REQ-04, FR-TP-04, Q4). Requirements can be edited and deleted while Submitted (FR-REQ-05) |

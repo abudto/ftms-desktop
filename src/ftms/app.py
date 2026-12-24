@@ -10,13 +10,14 @@ from ftms.config import LOG_FILE, data_folder
 from ftms.services.container import open_services
 from ftms.ui.context import AppContext
 from ftms.ui.main_window import MainWindow
-from ftms.ui.theme import apply_theme
+from ftms.ui.theme import app_icon, apply_theme
 
 
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("FTMS")
     apply_theme(app)
+    app.setWindowIcon(app_icon())
     folder = data_folder()
     logging.basicConfig(filename=folder / LOG_FILE, format="%(asctime)s %(levelname)s %(message)s")
     sys.excepthook = _report_unexpected_error

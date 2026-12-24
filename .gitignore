@@ -16,6 +16,9 @@ dist/
 *.db-journal
 *.pdf
 
+# Example documents, kept on this computer only
+/examples/
+
 # Editors and operating systems
 .DS_Store
 Thumbs.db

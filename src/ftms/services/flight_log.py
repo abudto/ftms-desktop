@@ -22,11 +22,11 @@ from ftms.domain.people import Actor, Role
 from ftms.domain.statuses import FlightStatus, PointResult, RequirementStatus, TestPointStatus
 from ftms.services import audit, coverage
 from ftms.services.inputs import FlightLogInput, PointLogInput
+from ftms.services.numbers import requirement_number
 from ftms.services.programs import writable_program
 from ftms.services.requirements import (
     change_requirement_status,
     check_configuration,
-    requirement_number,
 )
 from ftms.services.sequencing import Flight, flight_from_row, flight_row, open_flight_row
 from ftms.services.test_cards import Card, card_from_row, card_number
@@ -303,7 +303,7 @@ def _requirement_changes(session: Session, row: FlightRow) -> list[str]:
         .order_by(RequirementRow.ftr_number)
     )
     return [
-        f"{requirement_number(requirement.ftr_number)}: {requirement.title}, "
+        f"{requirement_number(requirement)}: {requirement.title}, "
         f"{entry.old_value} → {entry.new_value}"
         for entry, requirement in session.execute(query)
     ]

@@ -15,11 +15,10 @@ from ftms.services.inputs import (
 )
 
 
-def test_SRS_PRG_001_program_is_stored_with_all_its_fields(programs, fte):
+def test_SRS_PRG_001_program_is_stored_with_all_its_fields(programs, new_aircraft, fte):
     details = ProgramInput(
         name="Demo",
-        aircraft_type="DX-1",
-        aircraft_serial="SN 001",
+        aircraft_ids=(new_aircraft("SN 001"), new_aircraft("SN 002")),
         description="Synthetic",
         objectives="Show the app",
         unit_system=UnitSystem.IMPERIAL,

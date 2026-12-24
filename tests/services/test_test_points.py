@@ -4,7 +4,7 @@ from sqlalchemy import select
 from ftms.data.program_models import AuditRow
 from ftms.domain.errors import ArchivedProgramError, NotFoundError, ValidationError
 from ftms.domain.statuses import RequirementStatus, TestPointStatus
-from ftms.services.inputs import LimitsInput, PointInput, ProgramInput, RequirementInput, build
+from ftms.services.inputs import LimitsInput, PointInput, RequirementInput, build
 from ftms.services.test_points import MAX_GRID, grid, prefill
 
 
@@ -35,14 +35,18 @@ def test_SRS_TP_001_single_values_are_prefilled_and_ranges_are_not(ftr_values):
     assert values["data_requirements"] == "Airspeed, altitude, fuel flow"
 
 
-def test_SRS_TP_002_ids_count_per_technique_and_are_not_reused(points, program, content, fte):
+def test_SRS_TP_002_ids_count_per_requirement_and_are_not_reused(points, program, content, fte):
     level = content.model_copy(update={"technique_code": "LEVEL"})
     first, second, _ = points.create(program.id, [content, content, level], fte)
-    assert [p.number for p in points.find(program.id)] == ["LEVEL-01", "STALL-01", "STALL-02"]
+    assert [p.number for p in points.find(program.id)] == [
+        "FTR-001-01",
+        "FTR-001-02",
+        "FTR-001-03",
+    ]
 
     points.delete(second, fte)
     [third] = points.create(program.id, [content], fte)
-    assert points.get(third).number == "STALL-03"
+    assert points.get(third).number == "FTR-001-04"
     assert third != second
     assert len(points.history(third)) == 1  # not the history of the deleted point
     assert points.get(first).content == content
@@ -51,7 +55,7 @@ def test_SRS_TP_002_ids_count_per_technique_and_are_not_reused(points, program, 
 
 def test_SRS_TP_002_technique_cannot_change(points, program, content, fte):
     [point] = points.create(program.id, [content], fte)
-    with pytest.raises(ValidationError, match="part of the ID"):
+    with pytest.raises(ValidationError, match="technique cannot change"):
         points.update(point, content.model_copy(update={"technique_code": "SYS"}), fte)
 
 
@@ -60,9 +64,8 @@ def test_SRS_TP_003_a_point_needs_a_requirement(content):
         build(PointInput, **{**content.model_dump(), "requirement_ids": ()})
 
 
-def test_SRS_TP_003_requirement_must_be_of_this_program(points, programs, content, fte):
-    details = ProgramInput(name="Other", aircraft_type="DX-2", aircraft_serial="SN 002")
-    other = programs.create(details, fte)
+def test_SRS_TP_003_requirement_must_be_of_this_program(points, other_program, content, fte):
+    other = other_program
     with pytest.raises(ValidationError, match="requirements of this program"):
         points.create(other, [content], fte)
 
@@ -139,7 +142,7 @@ def test_SRS_TP_011_delete_only_while_planned_and_keep_the_audit(
         entries = [(e.old_value, e.new_value, e.comment) for e in session.scalars(query)]
     assert entries == [
         (None, "Planned", None),
-        ("Planned", "Deleted", "STALL-01: Stall, clean"),
+        ("Planned", "Deleted", "FTR-001-01: Stall, clean"),
     ]
 
 
@@ -188,7 +191,7 @@ def test_SRS_TP_009_grid_checks_its_input(content, altitudes, speeds, message):
 def test_SRS_PRG_006_overview_shows_point_changes(points, overview, program, content, fte):
     points.create(program.id, [content], fte)
     subjects = [(item.subject, item.status) for item in overview.get(program.id).latest]
-    assert ("STALL-01: Stall, clean", "Planned") in subjects
+    assert ("FTR-001-01: Stall, clean", "Planned") in subjects
 
 
 def test_archived_program_cannot_change_points(points, programs, program, content, fte):

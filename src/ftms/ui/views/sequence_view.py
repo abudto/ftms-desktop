@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
+    QComboBox,
     QDateEdit,
     QHBoxLayout,
     QLabel,
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from ftms.documents.sequence_pdf import write_sequence_pdf
 from ftms.domain.errors import FtmsError, ValidationError
-from ftms.domain.people import Actor
+from ftms.domain.people import Actor, CrewFunction
 from ftms.domain.statuses import TestPointStatus
 from ftms.services.inputs import FlightInput, build
 from ftms.services.programs import Program
@@ -35,7 +36,7 @@ from ftms.ui.theme import (
 )
 from ftms.ui.widgets.actor_dialog import ensure_actor
 from ftms.ui.widgets.export import save_document
-from ftms.ui.widgets.forms import FormDialog, configuration_choice
+from ftms.ui.widgets.forms import FormDialog, configuration_choice, crew_choice
 from ftms.ui.widgets.records import record_table
 
 
@@ -172,8 +173,8 @@ class SequenceView(QWidget):
             self.heading.setText("Select a flight to see its test sequence.")
             self.warnings.setText("")
         else:
-            crew = f"Pilot {flight.pilot}, FTE {flight.fte}"
-            self.heading.setText(f"Test sequence of flight {flight.number}. {crew}")
+            who = f"{flight.aircraft.name}. Pilot {flight.pilot}, FTE {flight.fte}"
+            self.heading.setText(f"Flight {flight.number}: {who}")
             blocked = [f"Blocked: {item.blocked}" for item in items if item.blocked]
             lines = [*blocked, *flight.warnings, *flight.buildup_warnings]
             if flight.buildup_warnings and flight.buildup_acknowledged_by:
@@ -296,11 +297,26 @@ class FlightDialog(FormDialog):
         self.configuration = configuration_choice(
             context.programs.configurations(program.id), flight.configuration_id if flight else None
         )
-        self.pilot = QLineEdit(flight.pilot if flight else "")
-        self.copilot = QLineEdit(flight.copilot if flight else "")
-        self.fte = QLineEdit(flight.fte if flight else actor.name)
+        self.aircraft = QComboBox()
+        for item in program.aircraft:
+            self.aircraft.addItem(item.name, item.id)
+        self.aircraft.setPlaceholderText("Choose…")
+        only = 0 if len(program.aircraft) == 1 else -1
+        chosen = self.aircraft.findData(flight.aircraft.id) if flight else only
+        self.aircraft.setCurrentIndex(chosen)
+        pilots = context.crew.names(CrewFunction.PILOT)
+        engineers = context.crew.names(CrewFunction.FTE)
+        self.pilot = crew_choice(pilots, flight.pilot if flight else "", "pilots")
+        self.copilot = crew_choice(
+            pilots, flight.copilot if flight else "", "pilots", optional=True
+        )
+        suggested = actor.name if actor.name in engineers else ""
+        self.fte = crew_choice(
+            engineers, flight.fte if flight else suggested, "flight test engineers"
+        )
         self.form.addRow("Flight number", self.number)
         self.form.addRow("Planned date", self.date)
+        self.form.addRow("Aircraft", self.aircraft)
         self.form.addRow("Configuration", self.configuration)
         self.form.addRow("Pilot", self.pilot)
         self.form.addRow("Co-pilot", self.copilot)
@@ -311,10 +327,11 @@ class FlightDialog(FormDialog):
             FlightInput,
             flight_number=self.number.text(),
             planned_date=self.date.date().toPython(),
+            aircraft_id=self.aircraft.currentData(),
             configuration_id=self.configuration.currentData(),
-            pilot=self.pilot.text(),
-            copilot=self.copilot.text(),
-            fte=self.fte.text(),
+            pilot=self.pilot.currentData(),
+            copilot=self.copilot.currentData(),
+            fte=self.fte.currentData(),
         )
         if self._flight is None:
             self._context.flights.create(self._program.id, content, self._actor)

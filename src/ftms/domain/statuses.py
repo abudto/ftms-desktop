@@ -4,7 +4,7 @@ Each flow is a table that lists, for every status, the statuses that may follow 
 What triggers a change (for example, an FTHA approval) belongs in the service layer.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 
 from ftms.domain.errors import InvalidTransitionError
@@ -61,6 +61,22 @@ REQUIREMENT_FLOW: Mapping[RequirementStatus, frozenset[RequirementStatus]] = {
     RequirementStatus.PLANNED: frozenset({RequirementStatus.SATISFIED}),
     RequirementStatus.SATISFIED: frozenset(),
 }
+
+# From what needs attention first to what is finished (SRS-FTR-013)
+_REQUIREMENT_ORDER = (
+    RequirementStatus.RETURNED,
+    RequirementStatus.SUBMITTED,
+    RequirementStatus.UNDER_REVIEW,
+    RequirementStatus.ACCEPTED,
+    RequirementStatus.PLANNED,
+    RequirementStatus.SATISFIED,
+)
+
+
+def combined_status(statuses: Iterable[RequirementStatus]) -> RequirementStatus:
+    """The status of a document, from the statuses of its tests (SRS-FTR-013)."""
+    return min(statuses, key=_REQUIREMENT_ORDER.index)
+
 
 # SRS-TP-005 and SRS-TP-006
 TEST_POINT_FLOW: Mapping[TestPointStatus, frozenset[TestPointStatus]] = {

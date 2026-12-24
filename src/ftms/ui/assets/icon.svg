@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- FTMS icon: an aircraft climbing to the edge of its flight envelope, past its test points. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#0B2E52"/>
+      <stop offset="1" stop-color="#1F6FBF"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sky)"/>
+  <path d="M230 270 H560 C700 270 800 410 800 560 V800" fill="none" stroke="#FFFFFF" stroke-opacity="0.38" stroke-width="22" stroke-linecap="round" stroke-dasharray="52 40"/>
+  <g fill="#FFB74D">
+    <circle cx="240" cy="784" r="32"/>
+    <circle cx="332" cy="692" r="32"/>
+  </g>
+  <g transform="translate(560 464) rotate(45) scale(1.12)" fill="#FFFFFF">
+    <path d="M0 -240 C22 -222 32 -172 32 -120 V-46 L226 92 C234 98 238 106 238 116 V140 L32 82 V152 L98 206 V236 L0 208 L-98 236 V206 L-32 152 V82 L-238 140 V116 C-238 106 -234 98 -226 92 L-32 -46 V-120 C-32 -172 -22 -222 0 -240 Z"/>
+  </g>
+</svg>

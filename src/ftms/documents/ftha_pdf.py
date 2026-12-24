@@ -19,6 +19,7 @@ from ftms.documents.layout import (
 )
 from ftms.domain.risk import Probability, RiskLevel, Severity
 from ftms.domain.statuses import FthaStatus
+from ftms.services.aircraft import fleet_text
 from ftms.services.audit import format_utc
 from ftms.services.conditions import conditions_line
 from ftms.services.hazards import Ftha
@@ -63,7 +64,7 @@ def write_ftha_pdf(path: Path, program: Program, ftha: Ftha, page_size: str) -> 
         fields(
             [
                 ("Title", ftha.title),
-                ("Program", f"{program.details.name}, {program.details.aircraft_type}"),
+                ("Program", f"{program.details.name}, {fleet_text(program.aircraft)}"),
                 ("Technique", ftha.technique_code),
                 ("Overall risk after mitigation", risk),
             ],

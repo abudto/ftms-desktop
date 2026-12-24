@@ -55,8 +55,8 @@ def test_SRS_TP_001_form_prefills_from_the_requirement(view, context, points, pr
     dialog.accept()
     assert not dialog.isVisible(), dialog.message.text()
     [point] = points.find(program.id)
-    assert (point.number, point.content.alt_m) == ("ACCEL-01", 4500)
-    assert view.table.item(0, 0).text() == "ACCEL-01"
+    assert (point.number, point.content.alt_m) == ("FTR-001-01", 4500)
+    assert view.table.item(0, 0).text() == "FTR-001-01"
 
 
 def test_SRS_TP_001_another_requirement_replaces_only_untouched_values(
@@ -163,4 +163,4 @@ def test_SRS_TP_007_selecting_in_the_plot_selects_the_row(view, context, add):
     context.refresh()
     view.plot.point_clicked.emit(second)
     assert view.selected().id == second
-    assert "STALL-02" in view.detail.toPlainText()
+    assert "FTR-001-02" in view.detail.toPlainText()

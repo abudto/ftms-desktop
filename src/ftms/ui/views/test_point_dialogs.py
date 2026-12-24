@@ -92,6 +92,13 @@ class _PointForm(FormDialog):
         self.runs = QSpinBox()
         self.runs.setRange(1, 99)
         self.runs.setValue(old.runs_required if old else 1)
+        self.condition_ref = QLineEdit(old.condition_ref if old else "")
+        self.condition_ref.setPlaceholderText("Optional, for example PEC-01")
+        self.test_conditions = text_area(old.test_conditions if old else "")
+        self.test_conditions.setFixedHeight(100)
+        self.test_conditions.setPlaceholderText(
+            "Optional, one per line, for example Power setting: Flight idle"
+        )
         self.data_requirements = text_area(old.data_requirements if old else "")
         self.notes = text_area(old.notes if old else "")
 
@@ -106,6 +113,8 @@ class _PointForm(FormDialog):
         )
         self.form.addRow("CG (% MAC)", row_of([self.cg, self.cg_label]))
         self.form.addRow("Configuration", self.configuration)
+        self.form.addRow("Condition ID", self.condition_ref)
+        self.form.addRow("Other conditions", self.test_conditions)
         self.form.addRow("Good runs required", self.runs)
         self.form.addRow("Data requirements", self.data_requirements)
         self.form.addRow("Notes", self.notes)
@@ -180,6 +189,8 @@ class _PointForm(FormDialog):
             cg_pct_mac=self.cg.value(),
             cg_label=self.cg_label.currentData(),
             configuration_id=self.configuration.currentData(),
+            condition_ref=self.condition_ref.text(),
+            test_conditions=self.test_conditions.toPlainText(),
             data_requirements=self.data_requirements.toPlainText(),
             notes=self.notes.toPlainText(),
             runs_required=self.runs.value(),
@@ -209,6 +220,7 @@ class PointDialog(_PointForm):
                     if isinstance(field, QLineEdit | QComboBox | QSpinBox | QListWidget):
                         field.setEnabled(False)
                 self.data_requirements.setReadOnly(True)
+                self.test_conditions.setReadOnly(True)
                 self.show_message(f"{point.number} is {point.status}: only its notes can change.")
         self.resize(660, 700)
 

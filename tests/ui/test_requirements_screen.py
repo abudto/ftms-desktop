@@ -1,4 +1,5 @@
 import pytest
+from PySide6.QtWidgets import QMessageBox
 
 from ftms.domain.statuses import RequirementStatus
 from ftms.services.inputs import LimitsInput, RequirementInput
@@ -25,10 +26,10 @@ def test_SRS_FTR_003_screen_offers_only_the_allowed_steps(
     requirements.submit(program.id, RequirementInput(**ftr_values), fte)
     context.refresh()
     assert visible_actions(view) == []
-    view.table.selectRow(0)
-    assert visible_actions(view) == ["Start review"]
+    view.tree.setCurrentItem(view.tree.topLevelItem(0))
+    assert visible_actions(view) == ["Delete…", "Edit…", "Start review"]
     view.review_button.click()
-    assert visible_actions(view) == ["Accept", "Return…"]
+    assert visible_actions(view) == ["Return…", "Accept"]
 
     dialog = ReturnDialog(context, fte, view.selected(), view)
     dialog.show()
@@ -66,7 +67,7 @@ def test_typed_text_is_never_read_as_html(view, context, requirements, program, 
     values = {**ftr_values, "title": "Speed <b>250</b> & below"}
     requirements.submit(program.id, RequirementInput(**values), fte)
     context.refresh()
-    view.table.selectRow(0)
+    view.tree.setCurrentItem(view.tree.topLevelItem(0))
     assert "Speed <b>250</b> & below" in view.detail.toPlainText()
 
 
@@ -83,6 +84,44 @@ def test_SRS_FTR_001_submit_without_test_conditions(
     dialog.accept()
     assert not dialog.isVisible(), dialog.message.text()
 
-    view.table.selectRow(0)
+    view.tree.setCurrentItem(view.tree.topLevelItem(0))
     text = view.detail.toPlainText()
     assert text.count("Not specified") == 5
+
+
+def test_SRS_FTR_015_form_saves_an_edit_without_a_new_status(
+    view, context, requirements, program, ftr_values, fte
+):
+    ftr = requirements.submit(program.id, RequirementInput(**ftr_values), fte)
+    dialog = RequirementDialog(context, fte, context.program, requirements.get(ftr), view)
+    assert dialog.save_button.text() == "Save"
+    dialog.title.setText("Corrected title")
+    dialog.accept()
+    assert requirements.get(ftr).content.title == "Corrected title"
+    view.tree.setCurrentItem(view.tree.topLevelItem(0))
+    assert "Changed: Title" in view.detail.toPlainText()
+
+
+def test_SRS_FTR_016_delete_asks_first(
+    view, context, requirements, program, ftr_values, fte, monkeypatch
+):
+    requirements.submit(program.id, RequirementInput(**ftr_values), fte)
+    context.refresh()
+    view.tree.setCurrentItem(view.tree.topLevelItem(0))
+    questions = []
+
+    def answer(button):
+        def ask(_parent, _title, text):
+            questions.append(text)
+            return button
+
+        monkeypatch.setattr(QMessageBox, "question", ask)
+
+    answer(QMessageBox.StandardButton.No)
+    view.delete_button.click()
+    assert questions[0].startswith("Delete FTR-001: ")
+    assert view.tree.topLevelItemCount() == 1
+    answer(QMessageBox.StandardButton.Yes)
+    view.delete_button.click()
+    assert view.tree.topLevelItemCount() == 0
+    assert visible_actions(view) == []

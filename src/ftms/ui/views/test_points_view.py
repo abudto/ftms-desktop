@@ -1,4 +1,4 @@
-"""Test points screen: table, envelope plot and details (SRS section 3.3)."""
+"""Test points screen: table, envelope plot, details and test matrix (SRS section 3.3)."""
 
 from html import escape
 
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSplitter,
     QTableWidgetItem,
+    QTabWidget,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -22,9 +23,11 @@ from ftms.domain.statuses import TestPointStatus
 from ftms.domain.units import UnitSystem
 from ftms.services.conditions import altitude_text, condition_rows, speed_text
 from ftms.services.programs import Program
+from ftms.services.requirements import group_by_document
 from ftms.services.test_points import Point
 from ftms.ui.context import AppContext
 from ftms.ui.theme import POINT_COLOURS, badge_html, coloured_item, make_primary
+from ftms.ui.views.test_matrix_tab import MatrixTab
 from ftms.ui.views.test_point_dialogs import GridDialog, PointDialog, PrerequisitesDialog
 from ftms.ui.widgets.actor_dialog import ensure_actor
 from ftms.ui.widgets.envelope_plot import EnvelopePlot
@@ -49,6 +52,9 @@ class PointsView(QWidget):
         for status in TestPointStatus:
             self.filter.addItem(status.value, status)
         self.filter.currentIndexChanged.connect(self.refresh)
+        self.requirement = QComboBox()
+        self.requirement.setMinimumWidth(320)
+        self.requirement.currentIndexChanged.connect(self.refresh)
         self.grid_button = QPushButton("New grid…")
         self.grid_button.clicked.connect(self._new_grid)
         self.new_button = QPushButton("New test point…")
@@ -57,6 +63,8 @@ class PointsView(QWidget):
         top = QHBoxLayout()
         top.addWidget(QLabel("Status"))
         top.addWidget(self.filter)
+        top.addWidget(QLabel("Requirement"))
+        top.addWidget(self.requirement)
         top.addStretch()
         top.addWidget(self.grid_button)
         top.addWidget(self.new_button)
@@ -99,7 +107,11 @@ class PointsView(QWidget):
         layout = QVBoxLayout(self)
         layout.addLayout(top)
         layout.addWidget(self.notice)
-        layout.addWidget(splitter, stretch=1)
+        self.matrix = MatrixTab(context)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(splitter, "Points and envelope")
+        self.tabs.addTab(self.matrix, "Test matrix")
+        layout.addWidget(self.tabs, stretch=1)
 
         context.changed.connect(self.refresh)
         self.refresh()
@@ -107,9 +119,15 @@ class PointsView(QWidget):
     def refresh(self) -> None:
         program = self._context.program
         selected = self.selected()
-        self._points = (
-            self._context.points.find(program.id, self.filter.currentData()) if program else []
-        )
+        every_point = self._context.points.find(program.id) if program else []
+        numbers = self._offer_requirements(every_point)
+        status = self.filter.currentData()
+        self._points = [
+            point
+            for point in every_point
+            if (status is None or point.status == status)
+            and (numbers is None or not numbers.isdisjoint(point.requirement_numbers))
+        ]
         self.table.blockSignals(True)
         self.table.clearSelection()
         self.table.setRowCount(len(self._points))
@@ -125,6 +143,9 @@ class PointsView(QWidget):
                 self.table.selectRow(row)
         self.table.blockSignals(False)
 
+        name = self.requirement.currentData() or (program.details.name if program else "")
+        one_requirement = numbers is not None and len(numbers) == 1
+        self.matrix.show_points(self._points, name, one_requirement)
         self.plot.setVisible(program is not None)
         if program is None:
             self.notice.setText("Open or create a program on the Program screen first.")
@@ -138,6 +159,39 @@ class PointsView(QWidget):
         self.new_button.setEnabled(writable)
         self.grid_button.setEnabled(writable)
         self._show_selected()
+
+    def _offer_requirements(self, points: list[Point]) -> set[str] | None:
+        """List the requirements that have points, and return the numbers of the chosen one."""
+        program, current = self._context.program, self.requirement.currentData()
+        used = {number for point in points for number in point.requirement_numbers}
+        requirements = self._context.requirements.find(program.id) if program else []
+        offered: dict[str, set[str]] = {}
+        self.requirement.blockSignals(True)
+        self.requirement.clear()
+        self.requirement.addItem("All requirements", None)
+        for group in group_by_document(item for item in requirements if item.number in used):
+            if group.document:
+                offered[group.number] = {item.number for item in group.tests}
+                self.requirement.addItem(f"{group.number}, all tests", group.number)
+            for item in group.tests:
+                offered[item.number] = {item.number}
+                self.requirement.addItem(f"{item.number}: {item.content.title}", item.number)
+        found = self.requirement.findData(current) if current is not None else 0
+        self.requirement.setCurrentIndex(max(found, 0))
+        self.requirement.blockSignals(False)
+        return offered.get(self.requirement.currentData())
+
+    def show_requirement(self, number: str) -> None:
+        """Show the points of a requirement, test or document, in every status (SRS-TP-013)."""
+        self.filter.setCurrentIndex(0)
+        self.requirement.setCurrentIndex(max(self.requirement.findData(number), 0))
+
+    def show_point(self, point_id: int) -> None:
+        self.filter.setCurrentIndex(0)
+        self.requirement.setCurrentIndex(0)
+        self.tabs.setCurrentIndex(0)
+        self._select(point_id)
+        self.table.scrollTo(self.table.currentIndex())
 
     def selected(self) -> Point | None:
         rows = self.table.selectionModel().selectedRows()

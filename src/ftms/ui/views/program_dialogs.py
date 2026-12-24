@@ -1,6 +1,6 @@
 """Forms of the Program screen."""
 
-from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QLineEdit, QWidget
+from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QLineEdit, QPushButton, QWidget
 
 from ftms.domain.people import Actor
 from ftms.domain.risk import Probability, RiskLevel, Severity
@@ -8,7 +8,16 @@ from ftms.domain.units import Quantity, UnitSystem, unit_label
 from ftms.services.inputs import ConfigurationInput, LimitsInput, ProgramInput, build
 from ftms.services.programs import Configuration, Program
 from ftms.ui.context import AppContext
-from ftms.ui.widgets.forms import FormDialog, NumberEdit, choice, text_area
+from ftms.ui.views.aircraft_view import AircraftDialog
+from ftms.ui.widgets.forms import (
+    FormDialog,
+    NumberEdit,
+    checked_values,
+    checklist,
+    choice,
+    fill_checklist,
+    text_area,
+)
 
 
 class ProgramDialog(FormDialog):
@@ -25,15 +34,17 @@ class ProgramDialog(FormDialog):
         self._context, self._actor, self._program = context, actor, program
         details = program.details if program else None
         self.name = QLineEdit(details.name if details else "")
-        self.aircraft_type = QLineEdit(details.aircraft_type if details else "")
-        self.aircraft_serial = QLineEdit(details.aircraft_serial if details else "")
+        self.aircraft = checklist([], [])
+        self._show_aircraft(details.aircraft_ids if details else ())
+        self.new_aircraft_button = QPushButton("New aircraft…")
+        self.new_aircraft_button.clicked.connect(self._new_aircraft)
         self.description = text_area(details.description if details else "")
         self.objectives = text_area(details.objectives if details else "")
         self.units = choice(UnitSystem, details.unit_system if details else UnitSystem.SI)
         self.units.setToolTip("Altitude and weight. Speeds are always KCAS or Mach.")
         self.form.addRow("Program name", self.name)
-        self.form.addRow("Aircraft type", self.aircraft_type)
-        self.form.addRow("Serial or registration", self.aircraft_serial)
+        self.form.addRow("Aircraft", self.aircraft)
+        self.form.addRow("", self.new_aircraft_button)
         self.form.addRow("Description", self.description)
         self.form.addRow("Objectives", self.objectives)
         self.form.addRow("Units", self.units)
@@ -42,8 +53,7 @@ class ProgramDialog(FormDialog):
         details = build(
             ProgramInput,
             name=self.name.text(),
-            aircraft_type=self.aircraft_type.text(),
-            aircraft_serial=self.aircraft_serial.text(),
+            aircraft_ids=checked_values(self.aircraft),
             description=self.description.toPlainText(),
             objectives=self.objectives.toPlainText(),
             unit_system=self.units.currentData(),
@@ -54,6 +64,21 @@ class ProgramDialog(FormDialog):
             self._context.programs.update(self._program.id, details, self._actor)
             self._context.refresh()
         return True
+
+    def _show_aircraft(self, selected: tuple[int, ...]) -> None:
+        """List the aircraft that can be used, and those the program uses already."""
+        used = self._program.details.aircraft_ids if self._program else ()
+        offered = [
+            (item.id, item.name)
+            for item in self._context.aircraft.find(include_retired=True)
+            if item.active or item.id in used
+        ]
+        fill_checklist(self.aircraft, offered, selected)
+
+    def _new_aircraft(self) -> None:
+        dialog = AircraftDialog(self._context, self._actor, parent=self)
+        if dialog.exec() and dialog.saved_id is not None:
+            self._show_aircraft((*checked_values(self.aircraft), dialog.saved_id))
 
 
 class ConfigurationDialog(FormDialog):
@@ -130,11 +155,27 @@ def limit_labels(units: UnitSystem) -> list[tuple[str, str, Quantity | None]]:
 
 
 class RiskMatrixDialog(FormDialog):
+    """The matrix that turns severity and probability into a risk level.
+
+    Without an actor it can only be read.
+    """
+
     def __init__(
-        self, context: AppContext, actor: Actor, program: Program, parent: QWidget | None = None
+        self,
+        context: AppContext,
+        actor: Actor | None,
+        program: Program,
+        parent: QWidget | None = None,
     ) -> None:
         super().__init__("Risk matrix", "Save", parent)
         self._context, self._actor, self._program = context, actor, program
+        hint = QLabel(
+            "The risk level of every hazard in this program comes from this matrix. "
+            "A change updates Draft and Rejected analyses only."
+        )
+        hint.setWordWrap(True)
+        self.form.addRow(hint)
+        self.save_button.setVisible(actor is not None)
         self.cells: dict[tuple[Severity, Probability], QComboBox] = {}
         grid = QGridLayout()
         for column, severity in enumerate(Severity, start=1):
@@ -146,12 +187,15 @@ class RiskMatrixDialog(FormDialog):
             for option in RiskLevel:
                 box.addItem(option.name.capitalize(), option)
             box.setCurrentText(level.name.capitalize())
+            box.setEnabled(actor is not None)
             self.cells[severity, probability] = box
             grid.addWidget(box, list(Probability).index(probability) + 1, int(severity))
         self.form.addRow(grid)
         self.setMinimumWidth(760)
 
     def save(self) -> bool:
+        if self._actor is None:
+            return False
         matrix = {cell: RiskLevel(box.currentData()) for cell, box in self.cells.items()}
         self._context.programs.set_risk_matrix(self._program.id, matrix, self._actor)
         self._context.refresh()

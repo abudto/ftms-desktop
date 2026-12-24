@@ -1,9 +1,9 @@
 import pytest
 
-from ftms.domain.errors import InvalidTransitionError, ValidationError
+from ftms.domain.errors import ArchivedProgramError, InvalidTransitionError, ValidationError
 from ftms.domain.statuses import RequirementStatus
 from ftms.domain.units import UnitSystem
-from ftms.services.inputs import ConfigurationInput, LimitsInput, ProgramInput, RequirementInput
+from ftms.services.inputs import ConfigurationInput, LimitsInput, RequirementInput
 
 REASON = "The altitude range is missing a build-up."
 
@@ -29,10 +29,9 @@ def test_SRS_FTR_001_requirement_is_stored_with_all_its_fields(
 
 
 def test_requirement_needs_a_configuration_of_its_own_program(
-    requirements, programs, program, ftr_values, engineer
+    requirements, programs, program, other_program, ftr_values, engineer
 ):
-    details = ProgramInput(name="Other", aircraft_type="DX-2", aircraft_serial="SN 002")
-    other = programs.create(details, engineer)
+    other = other_program
     foreign = programs.add_configuration(other, ConfigurationInput(name="Clean"), engineer)
     content = RequirementInput(**{**ftr_values, "configuration_id": foreign})
     with pytest.raises(ValidationError, match="configuration of this program"):
@@ -40,12 +39,11 @@ def test_requirement_needs_a_configuration_of_its_own_program(
 
 
 def test_SRS_FTR_002_numbers_count_up_within_each_program(
-    requirements, programs, program, ftr_values, content, engineer
+    requirements, programs, program, other_program, ftr_values, content, engineer
 ):
     for _ in range(2):
         requirements.submit(program.id, content, engineer)
-    details = ProgramInput(name="Other", aircraft_type="DX-2", aircraft_serial="SN 002")
-    other = programs.create(details, engineer)
+    other = other_program
     configuration = programs.add_configuration(other, ConfigurationInput(name="A"), engineer)
     values = {**ftr_values, "configuration_id": configuration}
     requirements.submit(other, RequirementInput(**values), engineer)
@@ -185,3 +183,66 @@ def test_SRS_FTR_001_requirement_without_conditions_is_stored(
     content = RequirementInput(**ftr_required)
     stored = requirements.get(requirements.submit(program.id, content, engineer))
     assert (stored.content, stored.configuration_name) == (content, None)
+
+
+def test_SRS_FTR_015_submitted_requirement_can_be_edited(requirements, ftr, content, engineer, fte):
+    edited = content.model_copy(update={"title": "Corrected", "alt_max_m": 7000.0})
+    requirements.update(ftr, edited, fte)
+    stored = requirements.get(ftr)
+    assert (stored.number, stored.status, stored.content) == ("FTR-001", "Submitted", edited)
+    _, entry = requirements.history(ftr)
+    assert (entry.new_value, entry.user_name) == ("Edited", fte.name)
+    assert entry.comment == "Changed: Title, Maximum altitude"
+
+    requirements.update(ftr, edited, fte)  # nothing changed, so nothing is logged
+    assert len(requirements.history(ftr)) == 2
+
+
+def test_SRS_FTR_015_edit_and_delete_stop_when_the_review_starts(
+    requirements, ftr, content, engineer, fte
+):
+    edited = content.model_copy(update={"title": "Edited"})
+
+    def refused(status):
+        with pytest.raises(ValidationError, match=f"is {status}, so it cannot be edited"):
+            requirements.update(ftr, edited, engineer)
+        with pytest.raises(ValidationError, match=f"is {status}, so it cannot be deleted"):
+            requirements.delete(ftr, engineer)
+
+    requirements.start_review(ftr, fte)
+    refused("Under review")
+    requirements.return_to_requester(ftr, REASON, fte)
+    refused("Returned")
+    requirements.resubmit(ftr, edited, engineer)
+    requirements.start_review(ftr, fte)
+    requirements.accept(ftr, fte)
+    refused("Accepted")
+    assert requirements.get(ftr).content == edited
+
+
+def test_SRS_FTR_016_deleted_id_and_history_are_not_reused(
+    requirements, sessions, program, content, engineer, fte
+):
+    first, second = (requirements.submit(program.id, content, engineer) for _ in range(2))
+    requirements.delete(second, fte)
+    third = requirements.submit(program.id, content, engineer)
+    assert third not in (first, second)
+    assert [item.number for item in requirements.find(program.id)] == ["FTR-001", "FTR-003"]
+    assert len(requirements.history(third)) == 1  # not the history of the deleted one
+    deleted = requirements.history(second)[-1]
+    assert (deleted.old_value, deleted.new_value) == ("Submitted", "Deleted")
+    assert deleted.comment == f"FTR-002: {content.title}"
+    assert deleted.user_name == fte.name
+
+
+def test_archived_program_cannot_edit_or_delete_requirements(
+    requirements, programs, program, ftr, content, fte
+):
+    programs.archive(program.id, fte)
+    edited = content.model_copy(update={"title": "Edited"})
+    for change in (
+        lambda: requirements.update(ftr, edited, fte),
+        lambda: requirements.delete(ftr, fte),
+    ):
+        with pytest.raises(ArchivedProgramError):
+            change()

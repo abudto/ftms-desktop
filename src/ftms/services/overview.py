@@ -5,19 +5,18 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ftms.data.program_models import AuditRow, FlightRow, FthaRow, PointRow, RequirementRow
-from ftms.domain.statuses import RequirementStatus
+from ftms.domain.statuses import RequirementStatus, combined_status
 from ftms.services.coverage import tha_number
-from ftms.services.requirements import requirement_number
-from ftms.services.test_points import point_number
+from ftms.services.numbers import point_number, requirement_number
 
 # The records shown under latest activity, and how each one is named.
 _SUBJECTS: dict[Any, Callable[[Any], str]] = {
-    RequirementRow: lambda row: f"{requirement_number(row.ftr_number)}: {row.title}",
-    PointRow: lambda row: f"{point_number(row.technique_code, row.tp_number)}: {row.title}",
+    RequirementRow: lambda row: f"{requirement_number(row)}: {row.title}",
+    PointRow: lambda row: f"{point_number(row)}: {row.title}",
     FthaRow: lambda row: f"{tha_number(row)} rev {row.revision}: {row.title}",
     FlightRow: lambda row: f"Flight {row.flight_number}",
 }
@@ -47,13 +46,16 @@ class OverviewService:
 
     def get(self, program_id: int, latest: int = 8) -> Overview:
         with self._sessions() as session:
-            counts = dict.fromkeys(RequirementStatus, 0)
-            for status, count in session.execute(
-                select(RequirementRow.status, func.count())
-                .where(RequirementRow.program_id == program_id)
-                .group_by(RequirementRow.status)
+            groups: dict[str | int, list[RequirementStatus]] = {}
+            for row_id, document, status in session.execute(
+                select(
+                    RequirementRow.id, RequirementRow.source_document, RequirementRow.status
+                ).where(RequirementRow.program_id == program_id)
             ):
-                counts[RequirementStatus(status)] = count
+                groups.setdefault(document or row_id, []).append(RequirementStatus(status))
+            counts = dict.fromkeys(RequirementStatus, 0)
+            for statuses in groups.values():
+                counts[combined_status(statuses)] += 1
             return Overview(counts, _latest(session, program_id, latest))
 
 

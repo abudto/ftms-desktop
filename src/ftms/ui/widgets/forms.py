@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Sequence
 from enum import StrEnum
+from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -13,6 +14,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -154,6 +157,53 @@ def configuration_choice(items: Iterable[Configuration], selected_id: int | None
     if selected_id is not None:
         box.setCurrentIndex(box.findData(selected_id))
     return box
+
+
+def crew_choice(
+    names: Sequence[str], current: str, whose: str, optional: bool = False
+) -> QComboBox:
+    """Crew members to pick from. A name that is not in the crew list any more stays."""
+    box = QComboBox()
+    if optional:
+        box.addItem("None", "")
+    for name in dict.fromkeys([*names, *([current] if current else [])]):
+        box.addItem(name, name)
+    empty = not names and not current
+    box.setPlaceholderText(f"Add {whose} on the Crew screen first" if empty else "Choose…")
+    box.setCurrentIndex(box.findData(current))
+    return box
+
+
+def checklist(options: Iterable[tuple[Any, str]], selected: Sequence[Any]) -> QListWidget:
+    """Values with their text and a check box each."""
+    box = QListWidget()
+    box.setFixedHeight(84)
+    fill_checklist(box, options, selected)
+    return box
+
+
+def fill_checklist(
+    box: QListWidget, options: Iterable[tuple[Any, str]], selected: Sequence[Any]
+) -> None:
+    box.clear()
+    for value, text in options:
+        entry = QListWidgetItem(text)
+        entry.setData(Qt.ItemDataRole.UserRole, value)
+        entry.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+        checked = value in selected
+        entry.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        box.addItem(entry)
+
+
+def checked_values(box: QListWidget) -> tuple[Any, ...]:
+    entries = [box.item(row) for row in range(box.count())]
+    return tuple(
+        sorted(
+            entry.data(Qt.ItemDataRole.UserRole)
+            for entry in entries
+            if entry.checkState() is Qt.CheckState.Checked
+        )
+    )
 
 
 def row_of(widgets: Sequence[QWidget]) -> QHBoxLayout:

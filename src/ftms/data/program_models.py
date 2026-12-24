@@ -1,8 +1,10 @@
 """Tables of the program database, ftms.db (SDD section 8.1)."""
 
 from datetime import UTC, date, datetime
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     DateTime,
     Dialect,
     ForeignKey,
@@ -56,12 +58,43 @@ class ProgramRow(Stamped, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
-    aircraft_type: Mapped[str]
-    aircraft_serial: Mapped[str]
     description: Mapped[str]
     objectives: Mapped[str]
     unit_system: Mapped[str]
     archived: Mapped[bool]
+
+    aircraft_links: Mapped[list["ProgramAircraftRow"]] = relationship(
+        cascade="all, delete-orphan", order_by="ProgramAircraftRow.aircraft_id"
+    )
+
+    @property
+    def aircraft_ids(self) -> tuple[int, ...]:
+        return tuple(link.aircraft_id for link in self.aircraft_links)
+
+
+class AircraftRow(Stamped, Base):
+    """The aircraft list, shared by all programs (SRS-AC-001)."""
+
+    __tablename__ = "aircraft"
+    __table_args__ = (UniqueConstraint("aircraft_type", "registration"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    aircraft_type: Mapped[str]
+    registration: Mapped[str]
+    serial_number: Mapped[str]
+    max_weight_kg: Mapped[float | None]
+    fuel_capacity_kg: Mapped[float | None]
+    notes: Mapped[str]
+    active: Mapped[bool]
+
+
+class ProgramAircraftRow(Stamped, Base):
+    __tablename__ = "program_aircraft"
+
+    program_id: Mapped[int] = mapped_column(ForeignKey("program.id"), primary_key=True)
+    aircraft_id: Mapped[int] = mapped_column(ForeignKey("aircraft.id"), primary_key=True)
+
+    aircraft: Mapped[AircraftRow] = relationship()
 
 
 class ConfigurationRow(Stamped, Base):
@@ -122,6 +155,16 @@ class RequirementRow(Stamped, Base):
     success_criteria: Mapped[str]
     priority: Mapped[str]
     cert_reference: Mapped[str]
+    procedure: Mapped[str]
+    prerequisites: Mapped[str]
+    # Where an imported requirement comes from. Empty when it was typed in.
+    source_document: Mapped[str]
+    source_ref: Mapped[str]
+    # The ID of the document in the app, and the number of this test in it (SRS-FTR-002).
+    short_name: Mapped[str]
+    test_number: Mapped[int | None]
+    # The test points to create when the requirement is accepted (SRS-FTR-012).
+    proposed_points: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True))
     status: Mapped[str]
     return_reason: Mapped[str | None]
 
@@ -132,14 +175,22 @@ class PointRow(Stamped, Base):
     __tablename__ = "test_point"
     # Without autoincrement, SQLite could give a deleted point's ID, and history, to a new one.
     __table_args__ = (
-        UniqueConstraint("program_id", "technique_code", "tp_number"),
+        UniqueConstraint(
+            "program_id",
+            "number_prefix",
+            "tp_number",
+            # The name from when the prefix was always a technique code.
+            name="uq_test_point_program_id_technique_code_tp_number",
+        ),
         {"sqlite_autoincrement": True},
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     program_id: Mapped[int] = mapped_column(ForeignKey("program.id"))
-    technique_code: Mapped[str]
+    # The ID is `<number_prefix>-<tp_number>` (SRS-TP-002).
+    number_prefix: Mapped[str]
     tp_number: Mapped[int]
+    technique_code: Mapped[str]
     title: Mapped[str]
     alt_m: Mapped[float | None]
     speed: Mapped[float | None]
@@ -149,6 +200,8 @@ class PointRow(Stamped, Base):
     cg_pct_mac: Mapped[float | None]
     cg_label: Mapped[str | None]
     configuration_id: Mapped[int | None] = mapped_column(ForeignKey("configuration.id"))
+    condition_ref: Mapped[str]
+    test_conditions: Mapped[str]
     data_requirements: Mapped[str]
     notes: Mapped[str]
     runs_required: Mapped[int]
@@ -173,12 +226,12 @@ class PointRequirementRow(Stamped, Base):
 
 
 class CounterRow(Stamped, Base):
-    """The last number used per technique, so a test point ID is never reused."""
+    """The last number used per ID prefix, so a test point ID is never reused."""
 
     __tablename__ = "test_point_counter"
 
     program_id: Mapped[int] = mapped_column(ForeignKey("program.id"), primary_key=True)
-    technique_code: Mapped[str] = mapped_column(primary_key=True)
+    number_prefix: Mapped[str] = mapped_column(primary_key=True)
     last_number: Mapped[int]
 
 
@@ -289,6 +342,8 @@ class FlightRow(Stamped, Base):
     program_id: Mapped[int] = mapped_column(ForeignKey("program.id"))
     flight_number: Mapped[str]
     planned_date: Mapped[date]
+    # Every flight has one. SQLite cannot add a required column to an existing table.
+    aircraft_id: Mapped[int | None] = mapped_column(ForeignKey("aircraft.id"))
     configuration_id: Mapped[int | None] = mapped_column(ForeignKey("configuration.id"))
     pilot: Mapped[str]
     copilot: Mapped[str]
@@ -302,6 +357,7 @@ class FlightRow(Stamped, Base):
     landing_utc: Mapped[datetime | None]
     debrief_summary: Mapped[str]
 
+    aircraft: Mapped[AircraftRow] = relationship()
     configuration: Mapped[ConfigurationRow | None] = relationship()
     cards: Mapped[list["FlightCardRow"]] = relationship(
         cascade="all, delete-orphan", order_by="FlightCardRow.sequence_order"

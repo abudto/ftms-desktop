@@ -6,6 +6,7 @@ from platformdirs import user_data_path
 
 PROGRAM_DATABASE = "ftms.db"
 LIBRARY_DATABASE = "hazard_library.db"
+CREW_DATABASE = "crew.db"
 LOG_FILE = "ftms.log"
 
 

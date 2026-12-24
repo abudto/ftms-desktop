@@ -12,9 +12,9 @@ def problems(model, **values):
 
 
 def test_SRS_PRG_001_every_missing_field_is_named():
-    assert problems(ProgramInput, name="  ", aircraft_type="DX-1", aircraft_serial="") == (
+    assert problems(ProgramInput, name="  ", aircraft_ids=()) == (
         "Program name is required.",
-        "Serial or registration is required.",
+        "At least one aircraft is required.",
     )
 
 

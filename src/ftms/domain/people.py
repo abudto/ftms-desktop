@@ -12,6 +12,17 @@ class Role(StrEnum):
     APPROVER = "Approver"
 
 
+class CrewFunction(StrEnum):
+    PILOT = "Pilot"
+    FTE = "Flight test engineer"
+
+
+class Affiliation(StrEnum):
+    COMPANY = "Company"
+    AUTHORITY = "Authority"
+    MILITARY = "Military"
+
+
 @dataclass(frozen=True)
 class Actor:
     name: str

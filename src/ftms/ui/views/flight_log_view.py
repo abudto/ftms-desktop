@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from ftms.domain.errors import FtmsError, ValidationError
-from ftms.domain.people import Actor
+from ftms.domain.people import Actor, CrewFunction
 from ftms.domain.statuses import PointResult
 from ftms.domain.units import Quantity, UnitSystem, format_quantity, unit_label
 from ftms.services.audit import format_utc
@@ -32,6 +32,7 @@ from ftms.ui.widgets.forms import (
     NumberEdit,
     choice,
     configuration_choice,
+    crew_choice,
     row_of,
     text_area,
 )
@@ -60,7 +61,7 @@ class FlightLogView(QWidget):
         top.addWidget(self.close_button)
 
         self.summary = QTextBrowser()
-        self.summary.setMaximumHeight(170)
+        self.summary.setMaximumHeight(180)
         self.cards = record_table(
             ["Card", "Test point", "Result", "On condition (UTC)", "Comments and anomalies"],
             stretch=4,
@@ -237,9 +238,11 @@ class FlightDetailsDialog(FormDialog):
         self.configuration = configuration_choice(
             context.programs.configurations(program.id), details.configuration_id
         )
-        self.pilot = QLineEdit(details.pilot)
-        self.copilot = QLineEdit(details.copilot)
-        self.fte = QLineEdit(details.fte)
+        pilots = context.crew.names(CrewFunction.PILOT)
+        engineers = context.crew.names(CrewFunction.FTE)
+        self.pilot = crew_choice(pilots, details.pilot, "pilots")
+        self.copilot = crew_choice(pilots, details.copilot, "pilots", optional=True)
+        self.fte = crew_choice(engineers, details.fte, "flight test engineers")
         unit = unit_label(Quantity.WEIGHT, units)
         self.form.addRow("Takeoff (UTC)", self.takeoff)
         self.form.addRow("Landing (UTC)", self.landing)
@@ -258,9 +261,9 @@ class FlightDetailsDialog(FormDialog):
             takeoff_weight_kg=self.weight.value(),
             fuel_kg=self.fuel.value(),
             configuration_id=self.configuration.currentData(),
-            pilot=self.pilot.text(),
-            copilot=self.copilot.text(),
-            fte=self.fte.text(),
+            pilot=self.pilot.currentData(),
+            copilot=self.copilot.currentData(),
+            fte=self.fte.currentData(),
         )
         self._context.logs.save_details(self._log.flight.id, content, self._actor)
         self._context.refresh()
@@ -352,6 +355,7 @@ def _detail_rows(log: FlightLog, units: UnitSystem) -> list[tuple[str, str]]:
     crew = f"Pilot {details.pilot}, co-pilot {details.copilot or 'none'}, FTE {details.fte}"
     return [
         ("Log", state),
+        ("Aircraft", log.flight.aircraft.name),
         ("Crew", crew),
         ("Configuration", log.flight.configuration_name or NOT_SPECIFIED),
         ("Takeoff and landing", f"{moment(details.takeoff_utc)}, {moment(details.landing_utc)}"),

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ftms.domain.statuses import FthaStatus, RequirementStatus, TestPointStatus
+from ftms.services.aircraft import fleet_text
 from ftms.services.audit import format_utc
 from ftms.ui.context import AppContext
 from ftms.ui.theme import (
@@ -29,15 +30,13 @@ from ftms.ui.theme import (
     make_primary,
 )
 
-_TILES_PER_ROW = 3
+_TILES_PER_ROW = 4
 
 
 class OverviewView(QWidget):
     open_screen = Signal(str)
 
-    def __init__(
-        self, context: AppContext, screens: Sequence[str], not_built: Sequence[str]
-    ) -> None:
+    def __init__(self, context: AppContext, screens: Sequence[str]) -> None:
         super().__init__()
         self._context = context
 
@@ -61,10 +60,8 @@ class OverviewView(QWidget):
         self.tiles: dict[str, QPushButton] = {}
         tiles = QGridLayout()
         for index, name in enumerate(screens):
-            built = name not in not_built
-            tile = QPushButton(name if built else f"{name} (not built yet)")
+            tile = QPushButton(name)
             tile.setProperty("tile", True)
-            tile.setEnabled(built)
             tile.clicked.connect(lambda _=False, name=name: self.open_screen.emit(name))
             self.tiles[name] = tile
             tiles.addWidget(tile, index // _TILES_PER_ROW, index % _TILES_PER_ROW)
@@ -111,7 +108,7 @@ class OverviewView(QWidget):
         details = program.details
         self.title.setText(details.name)
         archived = ", archived (read only)" if program.archived else ""
-        self.subtitle.setText(f"{details.aircraft_type}, {details.aircraft_serial}{archived}")
+        self.subtitle.setText(f"{fleet_text(program.aircraft)}{archived}")
 
         overview = self._context.overview.get(program.id)
         self.total.set_count(overview.requirement_total)

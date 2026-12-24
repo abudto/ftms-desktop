@@ -5,8 +5,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QSplitter,
@@ -27,7 +25,7 @@ from ftms.ui.theme import make_primary
 from ftms.ui.views.hazard_dialogs import rating_choice
 from ftms.ui.views.program_dialogs import probability_label, severity_label
 from ftms.ui.widgets.actor_dialog import ensure_actor
-from ftms.ui.widgets.forms import FormDialog, row_of, text_area
+from ftms.ui.widgets.forms import FormDialog, checked_values, checklist, row_of, text_area
 from ftms.ui.widgets.records import NOT_SPECIFIED, fields_html, record_table, text_html
 
 
@@ -169,9 +167,9 @@ class LibraryHazardDialog(FormDialog):
         )
         techniques = [(ALL_TECHNIQUES, "All techniques")]
         techniques += [(item.code, item.name) for item in context.library.techniques()]
-        self.techniques = _checks(techniques, hazard.techniques if hazard else ())
+        self.techniques = checklist(techniques, hazard.techniques if hazard else ())
         regions = [(item.value, item.value) for item in Region]
-        self.regions = _checks(regions, hazard.regions if hazard else ())
+        self.regions = checklist(regions, hazard.regions if hazard else ())
         self.phases = _words(hazard.phases if hazard else (), "Climb, Cruise")
         self.categories = _words(hazard.categories if hazard else (), "Business jet")
         self.systems = _words(hazard.systems if hazard else (), "Engine, Fuel")
@@ -198,8 +196,8 @@ class LibraryHazardDialog(FormDialog):
             emergency_procedures=self.emergency.toPlainText(),
             severity=self.severity.currentData(),
             probability=self.probability.currentData(),
-            techniques=_checked(self.techniques),
-            regions=_checked(self.regions),
+            techniques=checked_values(self.techniques),
+            regions=checked_values(self.regions),
             phases=_split(self.phases),
             categories=_split(self.categories),
             systems=_split(self.systems),
@@ -210,30 +208,6 @@ class LibraryHazardDialog(FormDialog):
             self._context.library.update(self._hazard.id, content, self._actor)
         self._context.refresh()
         return True
-
-
-def _checks(options: list[tuple[str, str]], selected: tuple[str, ...]) -> QListWidget:
-    box = QListWidget()
-    box.setFixedHeight(84)
-    for value, text in options:
-        entry = QListWidgetItem(text)
-        entry.setData(Qt.ItemDataRole.UserRole, value)
-        entry.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
-        checked = value in selected
-        entry.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
-        box.addItem(entry)
-    return box
-
-
-def _checked(box: QListWidget) -> tuple[str, ...]:
-    entries = [box.item(row) for row in range(box.count())]
-    return tuple(
-        sorted(
-            entry.data(Qt.ItemDataRole.UserRole)
-            for entry in entries
-            if entry.checkState() is Qt.CheckState.Checked
-        )
-    )
 
 
 def _words(values: tuple[str, ...], example: str) -> QLineEdit:

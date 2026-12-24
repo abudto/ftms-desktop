@@ -273,16 +273,16 @@ def test_SRS_SEQ_003_reason_names_the_analysis_that_is_not_approved(
         with sessions() as session:
             return coverage.why_not_approved(session, point)
 
-    assert why() == "STALL-01 is not covered by a hazard analysis."
+    assert why() == "FTR-001-01 is not covered by a hazard analysis."
     ftha = hazards.create(program.id, FthaInput(title="Stalls", point_ids=(point,)), fte)
     hazards.add_hazard(ftha, HAZARD, fte)
-    assert why() == "STALL-01 is covered by THA-001 rev 0, which is Draft."
+    assert why() == "FTR-001-01 is covered by THA-001 rev 0, which is Draft."
     hazards.submit(ftha, fte)
     assert why().endswith("which is Submitted.")
     hazards.approve(ftha, approver)
     assert why() is None
     hazards.revise(ftha, fte)
-    assert why() == "STALL-01 is covered by THA-001 rev 1, which is Draft."
+    assert why() == "FTR-001-01 is covered by THA-001 rev 1, which is Draft."
 
 
 def test_archived_program_cannot_change_analyses(hazards, programs, program, submitted, approver):

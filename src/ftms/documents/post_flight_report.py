@@ -68,7 +68,7 @@ def write_post_flight_report(path: Path, program: Program, log: FlightLog, page_
     ]
     story: list[Flowable] = [
         paragraph(title, TITLE),
-        fields(_flight_rows(program, log, units), width),
+        fields(_flight_rows(log, units), width),
         paragraph("Summary", HEADING),
         grid(["Planned", "Flown", "Good", "Repeat", "Abort", "No-test"], [counts], [1] * 6, width),
         paragraph("Debrief summary", HEADING),
@@ -81,7 +81,7 @@ def write_post_flight_report(path: Path, program: Program, log: FlightLog, page_
             width,
         ),
         paragraph("Anomalies", HEADING),
-        grid(["Card", "Test point", "Anomaly"], anomalies, [12, 18, 80], width)
+        grid(["Card", "Test point", "Anomaly"], anomalies, [12, 28, 70], width)
         if anomalies
         else paragraph("None."),
         paragraph("Points to repeat", HEADING),
@@ -98,7 +98,7 @@ def write_post_flight_report(path: Path, program: Program, log: FlightLog, page_
     write(path, title, [template], story)
 
 
-def _flight_rows(program: Program, log: FlightLog, units: UnitSystem) -> list[tuple[str, str]]:
+def _flight_rows(log: FlightLog, units: UnitSystem) -> list[tuple[str, str]]:
     details = log.details
 
     def weight(value: float | None) -> str:
@@ -106,7 +106,7 @@ def _flight_rows(program: Program, log: FlightLog, units: UnitSystem) -> list[tu
 
     takeoff, landing = details.takeoff_utc, details.landing_utc
     return [
-        ("Aircraft", f"{program.details.aircraft_type}, {program.details.aircraft_serial}"),
+        ("Aircraft", log.flight.aircraft.name),
         ("Configuration", log.flight.configuration_name or NOT_SPECIFIED),
         ("Crew", f"Pilot {details.pilot}, co-pilot {details.copilot or 'none'}, FTE {details.fte}"),
         ("Takeoff", format_utc(takeoff) if takeoff else NOT_SPECIFIED),

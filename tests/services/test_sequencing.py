@@ -21,6 +21,7 @@ def test_SRS_SEQ_001_flight_is_created_with_its_crew(flights, program, new_fligh
     changed = FlightInput(
         flight_number="F001",
         planned_date=date(2026, 12, 29),
+        aircraft_id=program.aircraft_id,
         configuration_id=program.configuration_id,
         pilot="Pat Pilot",
         copilot="Chris",
@@ -122,7 +123,7 @@ def test_SRS_SEQ_005_warns_when_a_prerequisite_is_not_met(
     flights.set_prerequisites(cards.get(second).point.id, [needed], fte)
     flight = new_flight(card_ids=(second, first))
     [warning] = flights.get(flight).warnings
-    assert "STALL-02 needs STALL-01 first" in warning
+    assert "FTR-001-02 needs FTR-001-01 first" in warning
     flights.reorder(flight, [first, second], fte)
     assert flights.get(flight).warnings == ()
     flights.remove_card(flight, first, fte)

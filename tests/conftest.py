@@ -2,13 +2,16 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
 
 from ftms.data.program_models import FthaRow, PointRow
-from ftms.data.session import open_library_database, open_program_database
+from ftms.data.session import open_crew_database, open_library_database, open_program_database
 from ftms.domain.people import Actor, Role
 from ftms.domain.risk import Probability, Severity
 from ftms.services.container import create_services
 from ftms.services.inputs import (
+    AircraftInput,
     CardInput,
     ConfigurationInput,
     FlightInput,
@@ -28,7 +31,7 @@ def sessions():
 
 @pytest.fixture
 def services(sessions):
-    return create_services(sessions, open_library_database())
+    return create_services(sessions, open_library_database(), open_crew_database())
 
 
 @pytest.fixture
@@ -92,12 +95,31 @@ def approver():
 
 
 @pytest.fixture
-def program(programs, fte):
-    """A synthetic program with one configuration."""
-    details = ProgramInput(name="Demo program", aircraft_type="DX-1", aircraft_serial="SN 001")
+def new_aircraft(services, fte):
+    def create(registration="SN 001", aircraft_type="DX-1", **values):
+        content = AircraftInput(aircraft_type=aircraft_type, registration=registration, **values)
+        return services.aircraft.create(content, fte)
+
+    return create
+
+
+@pytest.fixture
+def other_program(programs, new_aircraft, fte):
+    """The ID of a second program, with its own aircraft."""
+    aircraft = new_aircraft("SN 002", "DX-2")
+    return programs.create(ProgramInput(name="Other", aircraft_ids=(aircraft,)), fte)
+
+
+@pytest.fixture
+def program(programs, new_aircraft, fte):
+    """A synthetic program with one aircraft and one configuration."""
+    aircraft_id = new_aircraft()
+    details = ProgramInput(name="Demo program", aircraft_ids=(aircraft_id,))
     program_id = programs.create(details, fte)
     configuration_id = programs.add_configuration(program_id, ConfigurationInput(name="Clean"), fte)
-    return SimpleNamespace(id=program_id, configuration_id=configuration_id)
+    return SimpleNamespace(
+        id=program_id, configuration_id=configuration_id, aircraft_id=aircraft_id
+    )
 
 
 @pytest.fixture
@@ -202,7 +224,11 @@ def new_card(cards, new_point, approve, fte):
 def new_flight(flights, program, fte):
     def create(number="F001", card_ids=()):
         content = FlightInput(
-            flight_number=number, planned_date=date(2026, 12, 28), pilot="Pat Pilot", fte="Sam"
+            flight_number=number,
+            planned_date=date(2026, 12, 28),
+            aircraft_id=program.aircraft_id,
+            pilot="Pat Pilot",
+            fte="Sam",
         )
         flight = flights.create(program.id, content, fte)
         for card in card_ids:
@@ -221,3 +247,75 @@ def set_ftha(sessions):
             session.get_one(FthaRow, ftha_id).status = status
 
     return change
+
+
+STALL_ROWS = (
+    ("Condition ID", "Configuration", "Weight & CG", "Entry Rate"),
+    ("STL-01", "Clean — V<sub>S1</sub>", "MTOW &amp; Light Wt / Fwd CG", "3 points at 1 kt/sec"),
+    ("STL-02", "Landing — V<sub>S0</sub>", "MLW / Aft CG", "1 kt/sec"),
+)
+CLIMB_ROWS = (
+    ("Condition ID", "Flight Segment", "Power", "Altitude & Speed"),
+    ("CLB-01", "Saw-tooth climb", "MCL", "5,000 / 15,000 ft; 5 speeds from V<sub>X</sub>"),
+    ("CLB-02", "Second segment", "MTO", "100 ft AGL; at 120, 140 KIAS"),
+    ("CLB-03", "Drift down", "MCT", "8,000 ft; V<sub>YSE</sub>, and V<sub>YSE</sub> + 10 kt"),
+)
+
+
+@pytest.fixture
+def requirement_pdf(tmp_path):
+    """Writes a synthetic PDF in the engineering team's layout (SDD 7.6)."""
+
+    def write(name="requirements.pdf", document="FTR-DEMO-01 (Rev A)", climb=CLIMB_ROWS):
+        styles = getSampleStyleSheet()
+
+        def table(rows):
+            cells = [[Paragraph(text, styles["BodyText"]) for text in row] for row in rows]
+            grid = TableStyle([("GRID", (0, 0), (-1, -1), 0.5, "black")])
+            return Table(cells, style=grid, repeatRows=1)
+
+        def heading(text):
+            return Paragraph(f"<b>{text}</b>", styles["BodyText"])
+
+        def requirement(reference, number, title, rows):
+            texts = {
+                "Purpose & Engineering Objective": ["Find the reference speed V<sub>SR</sub>."],
+                "Related Regulations": ["• CS 1.1"],
+                "Required Equipment & Instrumentation (FTI)": ["• Air data: Nose boom."],
+                "Test Conditions Matrix": rows,
+                "Test Procedure": ["1. Trim at 1.3 V<sub>S</sub>. " + "Hold it. " * 20, "2. Slow."],
+                "Data Recording & Pre-Test Prerequisites": [
+                    "• Sampling Rate: 20 Hz.",
+                    "• Prerequisites: Scales checked.",
+                ],
+                "Pass / Fail Criteria": ["• Pass: Within 1.5 kt.", "• Fail: More."],
+            }
+            yield heading(f"{reference} • DEMO")
+            yield heading(f"{number}. {title}")
+            for index, (name, content) in enumerate(texts.items(), start=1):
+                yield heading(f"{number}.{index} {name}")
+                if content is rows:
+                    yield table(rows)
+                else:
+                    yield from (Paragraph(text, styles["BodyText"]) for text in content)
+            yield PageBreak()
+
+        cover = (("Document ID", document), ("Originating Team", "Flight Performance"))
+        index = (
+            ("FTR ID", "Test Title", "Primary Regulation", "TC Dependency"),
+            ("FTR-DEMO-001", "Stall speeds", "CS 1.2", "None"),
+            ("FTR-DEMO-002", "Climb", "CS 1.3", "Requires FTR-001"),
+        )
+        story = [
+            table(cover),
+            Paragraph("Note", styles["BodyText"]),
+            table(index),
+            PageBreak(),
+            *requirement("FTR-DEMO-001", 1, "Stall Speed Determination", STALL_ROWS),
+            *requirement("FTR-DEMO-002", 2, "Steady Climb Gradient", climb),
+        ]
+        path = tmp_path / name
+        SimpleDocTemplate(str(path)).build(story)
+        return path
+
+    return write

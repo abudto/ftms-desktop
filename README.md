@@ -14,6 +14,8 @@ The goal is to enter information once and generate the rest from it.
 
 **The safety gate:** a test card cannot be added to a test sequence until the hazard analysis for its test point is approved.
 
+**Import from PDF:** the Requirements screen reads the engineering team's requirement PDF. One PDF is one requirement; inside it are its tests and their proposed test points. The format is described in the SDD, section 7.6.
+
 ## Documents
 
 | Document | What it covers |
