@@ -1,6 +1,6 @@
 """Building blocks for data entry dialogs."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from enum import StrEnum
 
 from PySide6.QtCore import Qt
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QFrame,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from ftms.domain.errors import FtmsError
 from ftms.domain.units import Quantity, UnitSystem, from_si, to_si
+from ftms.services.programs import Configuration
 from ftms.ui.theme import make_primary
 
 
@@ -35,10 +37,10 @@ class FormDialog(QDialog):
         content = QWidget()
         self.form = QFormLayout(content)
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidget(content)
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setWidget(content)
 
         self.message = QLabel()
         self.message.setWordWrap(True)
@@ -55,7 +57,7 @@ class FormDialog(QDialog):
         buttons.rejected.connect(self.reject)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(scroll, stretch=1)
+        layout.addWidget(self.scroll_area, stretch=1)
         layout.addWidget(self.message)
         layout.addWidget(buttons)
 
@@ -91,14 +93,27 @@ class NumberEdit(QLineEdit):
         units: UnitSystem = UnitSystem.SI,
     ) -> None:
         super().__init__()
-        self._original = value
         self._quantity = quantity
         self._units = units
+        self._set(value)
+
+    def _set(self, value: float | None) -> None:
+        self._original = value
+        text = ""
         if value is not None:
-            shown = value if quantity is None else from_si(value, quantity, units)
+            quantity = self._quantity
+            shown = value if quantity is None else from_si(value, quantity, self._units)
             decimals = 4 if quantity is None else 2
-            self.setText(f"{shown:.{decimals}f}".rstrip("0").rstrip("."))
-        self._original_text = self.text()
+            text = f"{shown:.{decimals}f}".rstrip("0").rstrip(".")
+        self.setText(text)
+        self._original_text = text
+
+    def offer(self, value: float | None) -> bool:
+        """Use this value unless the user has typed one. Tells whether it was used."""
+        if self.text().strip() not in ("", self._original_text):
+            return False
+        self._set(value)
+        return True
 
     def value(self) -> float | str | None:
         """The SI value, None when empty, or the text itself when it is not a number."""
@@ -129,3 +144,21 @@ def choice(options: Iterable[StrEnum], selected: StrEnum | None = None) -> QComb
     box.setPlaceholderText("Choose…")
     box.setCurrentIndex(-1 if selected is None else box.findText(selected.value))
     return box
+
+
+def configuration_choice(items: Iterable[Configuration], selected_id: int | None) -> QComboBox:
+    box = QComboBox()
+    box.addItem("Not specified", None)
+    for item in items:
+        box.addItem(item.name, item.id)
+    if selected_id is not None:
+        box.setCurrentIndex(box.findData(selected_id))
+    return box
+
+
+def row_of(widgets: Sequence[QWidget]) -> QHBoxLayout:
+    """Widgets next to each other on one form row."""
+    row = QHBoxLayout()
+    for widget in widgets:
+        row.addWidget(widget)
+    return row

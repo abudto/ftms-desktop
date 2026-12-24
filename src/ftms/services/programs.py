@@ -17,6 +17,7 @@ from ftms.domain.people import Actor
 from ftms.domain.risk import DEFAULT_RISK_MATRIX, Probability, RiskLevel, RiskMatrix, Severity
 from ftms.services import audit
 from ftms.services.inputs import ConfigurationInput, LimitsInput, ProgramInput
+from ftms.services.limits import read_limits
 
 
 @dataclass(frozen=True)
@@ -168,10 +169,6 @@ class ProgramService:
         """Names already used in this database, for the "acting as" list (SRS 2.2)."""
         with self._sessions() as session:
             return [*session.scalars(select(AuditRow.user_name).distinct().order_by("user_name"))]
-
-
-def read_limits(session: Session, program_id: int) -> LimitsInput:
-    return LimitsInput.model_validate(session.get_one(ProgramLimitsRow, program_id))
 
 
 def _program(row: ProgramRow) -> Program:

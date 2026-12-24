@@ -3,27 +3,23 @@
 from PySide6.QtCore import QObject, Signal
 
 from ftms.domain.people import Actor
-from ftms.services.overview import OverviewService
-from ftms.services.programs import Program, ProgramService
-from ftms.services.requirements import RequirementService
+from ftms.services.container import Services
+from ftms.services.programs import Program
 
 
 class AppContext(QObject):
     changed = Signal()  # the open program, its data or the actor changed
 
-    def __init__(
-        self,
-        programs: ProgramService,
-        requirements: RequirementService,
-        overview: OverviewService,
-    ) -> None:
+    def __init__(self, services: Services) -> None:
         super().__init__()
-        self.programs = programs
-        self.requirements = requirements
-        self.overview = overview
+        self.programs = services.programs
+        self.requirements = services.requirements
+        self.points = services.points
+        self.overview = services.overview
+        self.library = services.library
         self.actor: Actor | None = None
         self.program: Program | None = None
-        saved = programs.all()
+        saved = self.programs.all()
         if saved and not saved[0].archived:
             self.program = saved[0]
 

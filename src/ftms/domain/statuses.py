@@ -55,7 +55,10 @@ TEST_POINT_FLOW: Mapping[TestPointStatus, frozenset[TestPointStatus]] = {
     TestPointStatus.SCHEDULED: frozenset(
         {TestPointStatus.FLOWN, TestPointStatus.READY, TestPointStatus.PLANNED}
     ),
-    TestPointStatus.FLOWN: frozenset({TestPointStatus.CLEARED}),
+    # Flown goes back to Ready or Planned while more good runs are required.
+    TestPointStatus.FLOWN: frozenset(
+        {TestPointStatus.CLEARED, TestPointStatus.READY, TestPointStatus.PLANNED}
+    ),
     TestPointStatus.CLEARED: frozenset(),
 }
 

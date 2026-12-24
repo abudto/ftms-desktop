@@ -11,6 +11,7 @@ dependencies = [
     "alembic>=1.13",
     "platformdirs>=4",
     "pydantic>=2.7,<3",
+    "pyqtgraph>=0.13.7",
     "PySide6>=6.8,<6.12",
     "sqlalchemy>=2.0,<2.1",
 ]
@@ -46,3 +47,9 @@ exclude = ["docs/**"]
 [tool.mypy]
 files = ["src"]
 strict = true
+untyped_calls_exclude = ["pyqtgraph"]
+
+[[tool.mypy.overrides]]
+module = "pyqtgraph.*"  # ships without type information
+ignore_missing_imports = true
+follow_untyped_imports = true

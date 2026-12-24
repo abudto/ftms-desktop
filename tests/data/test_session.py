@@ -6,18 +6,23 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from ftms.data import session as session_module
+from ftms.data.library_models import LibraryBase
 from ftms.data.program_models import Base, ConfigurationRow
-from ftms.data.session import open_program_database
+from ftms.data.session import open_library_database, open_program_database
 from ftms.services import audit
 from ftms.services.inputs import ProgramInput
 from ftms.services.programs import ProgramService
 from ftms.services.requirements import RequirementService
 
 
-def test_migrations_create_exactly_the_tables_in_the_models(sessions):
-    with sessions() as session:
+@pytest.mark.parametrize(
+    ("open_database", "base"),
+    [(open_program_database, Base), (open_library_database, LibraryBase)],
+)
+def test_migrations_create_exactly_the_tables_in_the_models(open_database, base):
+    with open_database()() as session:
         migration = MigrationContext.configure(session.connection())
-        assert compare_metadata(migration, Base.metadata) == []
+        assert compare_metadata(migration, base.metadata) == []
 
 
 def test_data_is_still_there_after_reopening_the_file(tmp_path, fte):

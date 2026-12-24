@@ -5,15 +5,12 @@ from html import escape
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QComboBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QMessageBox,
     QPushButton,
     QSplitter,
-    QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
     QVBoxLayout,
@@ -22,19 +19,27 @@ from PySide6.QtWidgets import (
 
 from ftms.domain.errors import FtmsError
 from ftms.domain.people import Actor
-from ftms.domain.requirements import SpeedType
 from ftms.domain.statuses import RequirementStatus
 from ftms.domain.units import Quantity, UnitSystem, format_quantity
-from ftms.services.audit import AuditEntry, format_utc
+from ftms.services.audit import AuditEntry
 from ftms.services.inputs import RequirementInput
+from ftms.services.limits import format_speed
 from ftms.services.programs import Program
 from ftms.services.requirements import Requirement
 from ftms.ui.context import AppContext
 from ftms.ui.theme import STATUS_COLOURS, badge_html, coloured_item, make_primary
 from ftms.ui.views.requirement_dialogs import RequirementDialog, ReturnDialog
 from ftms.ui.widgets.actor_dialog import ensure_actor
+from ftms.ui.widgets.records import (
+    NOT_SPECIFIED,
+    fields_html,
+    history_html,
+    range_text,
+    record_table,
+    text_html,
+    warnings_html,
+)
 
-_NOT_SPECIFIED = "Not specified"
 _COLUMNS = ["ID", "Title", "Discipline", "Priority", "Status"]
 
 
@@ -61,15 +66,7 @@ class RequirementsView(QWidget):
         self.notice = QLabel()
         self.notice.setObjectName("notice")
 
-        self.table = QTableWidget(0, len(_COLUMNS))
-        self.table.setHorizontalHeaderLabels(_COLUMNS)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.verticalHeader().hide()
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table = record_table(_COLUMNS, stretch=1)
         self.table.itemSelectionChanged.connect(self._show_selected)
 
         self.detail = QTextBrowser()
@@ -214,19 +211,10 @@ def _detail_html(
     parts = [f"<h3>{requirement.number}: {escape(content.title)}</h3>"]
     parts.append(f"<p>{badge_html(requirement.status, STATUS_COLOURS[requirement.status])}</p>")
     if requirement.return_reason:
-        parts.append(f"<p><b>Returned because:</b> {_text(requirement.return_reason)}</p>")
-    for warning in warnings:
-        parts.append(f"<p><b>Warning:</b> {escape(warning)}</p>")
-    parts.append("<table cellpadding='3'>")
-    for label, value in _detail_rows(requirement, content, units):
-        parts.append(f"<tr><td><b>{label}</b></td><td>{_text(value)}</td></tr>")
-    parts.append("</table><p><b>History</b></p>")
-    for entry in history:
-        line = f"{format_utc(entry.timestamp)}  {entry.new_value}"
-        line += f", by {entry.user_name} ({entry.user_role})"
-        if entry.comment:
-            line += f": {entry.comment}"
-        parts.append(f"<p>{_text(line)}</p>")
+        parts.append(f"<p><b>Returned because:</b> {text_html(requirement.return_reason)}</p>")
+    parts.append(warnings_html(warnings))
+    parts.append(fields_html(_detail_rows(requirement, content, units)))
+    parts.append(history_html(history))
     return "".join(parts)
 
 
@@ -237,8 +225,7 @@ def _detail_rows(
         return format_quantity(value, Quantity.ALTITUDE, units)
 
     def speed(value: float) -> str:
-        is_mach = content.speed_type is SpeedType.MACH
-        return f"Mach {value:g}" if is_mach else f"{value:g} KCAS"
+        return format_speed(value, content.speed_type)
 
     weight, cg = content.weight_kg, content.cg_pct_mac
     return [
@@ -247,28 +234,14 @@ def _detail_rows(
         ("Priority", content.priority),
         ("Objective", content.objective),
         ("Parameters", content.parameters),
-        ("Altitude", _range(content.alt_min_m, content.alt_max_m, altitude)),
-        ("Speed", _range(content.speed_min, content.speed_max, speed)),
+        ("Altitude", range_text(content.alt_min_m, content.alt_max_m, altitude)),
+        ("Speed", range_text(content.speed_min, content.speed_max, speed)),
         (
             "Weight",
-            _NOT_SPECIFIED if weight is None else format_quantity(weight, Quantity.WEIGHT, units),
+            NOT_SPECIFIED if weight is None else format_quantity(weight, Quantity.WEIGHT, units),
         ),
-        ("CG", _NOT_SPECIFIED if cg is None else f"{cg:g} % MAC"),
-        ("Configuration", requirement.configuration_name or _NOT_SPECIFIED),
+        ("CG", NOT_SPECIFIED if cg is None else f"{cg:g} % MAC"),
+        ("Configuration", requirement.configuration_name or NOT_SPECIFIED),
         ("Success criteria", content.success_criteria),
         ("Certification", content.cert_reference or "None"),
     ]
-
-
-def _range(low: float | None, high: float | None, show: Callable[[float], str]) -> str:
-    if low is not None and high is not None:
-        return show(low) if low == high else f"{show(low)} to {show(high)}"
-    if low is not None:
-        return f"{show(low)} or more"
-    if high is not None:
-        return f"Up to {show(high)}"
-    return _NOT_SPECIFIED
-
-
-def _text(value: str) -> str:
-    return escape(value).replace("\n", "<br>")

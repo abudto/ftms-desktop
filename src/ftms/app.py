@@ -6,11 +6,8 @@ from types import TracebackType
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from ftms.config import LOG_FILE, PROGRAM_DATABASE, data_folder
-from ftms.data.session import open_program_database
-from ftms.services.overview import OverviewService
-from ftms.services.programs import ProgramService
-from ftms.services.requirements import RequirementService
+from ftms.config import LOG_FILE, data_folder
+from ftms.services.container import open_services
 from ftms.ui.context import AppContext
 from ftms.ui.main_window import MainWindow
 from ftms.ui.theme import apply_theme
@@ -24,11 +21,7 @@ def main() -> int:
     logging.basicConfig(filename=folder / LOG_FILE, format="%(asctime)s %(levelname)s %(message)s")
     sys.excepthook = _report_unexpected_error
 
-    sessions = open_program_database(folder / PROGRAM_DATABASE)
-    context = AppContext(
-        ProgramService(sessions), RequirementService(sessions), OverviewService(sessions)
-    )
-    window = MainWindow(context)
+    window = MainWindow(AppContext(open_services(folder)))
     window.show()
     return app.exec()
 

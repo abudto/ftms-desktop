@@ -119,6 +119,60 @@ class RequirementRow(Stamped, Base):
     configuration: Mapped[ConfigurationRow | None] = relationship()
 
 
+class PointRow(Stamped, Base):
+    __tablename__ = "test_point"
+    # Without autoincrement, SQLite could give a deleted point's ID, and history, to a new one.
+    __table_args__ = (
+        UniqueConstraint("program_id", "technique_code", "tp_number"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    program_id: Mapped[int] = mapped_column(ForeignKey("program.id"))
+    technique_code: Mapped[str]
+    tp_number: Mapped[int]
+    title: Mapped[str]
+    alt_m: Mapped[float | None]
+    speed: Mapped[float | None]
+    speed_type: Mapped[str]
+    weight_kg: Mapped[float | None]
+    weight_label: Mapped[str | None]
+    cg_pct_mac: Mapped[float | None]
+    cg_label: Mapped[str | None]
+    configuration_id: Mapped[int | None] = mapped_column(ForeignKey("configuration.id"))
+    data_requirements: Mapped[str]
+    notes: Mapped[str]
+    runs_required: Mapped[int]
+    status: Mapped[str]
+
+    configuration: Mapped[ConfigurationRow | None] = relationship()
+    links: Mapped[list["PointRequirementRow"]] = relationship(cascade="all, delete-orphan")
+    requirements: Mapped[list[RequirementRow]] = relationship(
+        secondary="test_point_requirement", viewonly=True
+    )
+
+
+class PointRequirementRow(Stamped, Base):
+    """Links a test point to a requirement it serves (SRS-TP-003)."""
+
+    __tablename__ = "test_point_requirement"
+
+    test_point_id: Mapped[int] = mapped_column(ForeignKey("test_point.id"), primary_key=True)
+    requirement_id: Mapped[int] = mapped_column(
+        ForeignKey("flight_test_requirement.id"), primary_key=True
+    )
+
+
+class CounterRow(Stamped, Base):
+    """The last number used per technique, so a test point ID is never reused."""
+
+    __tablename__ = "test_point_counter"
+
+    program_id: Mapped[int] = mapped_column(ForeignKey("program.id"), primary_key=True)
+    technique_code: Mapped[str] = mapped_column(primary_key=True)
+    last_number: Mapped[int]
+
+
 class AuditRow(Base):
     """One status change. Rows are only ever added (SRS-DATA-002, SRS-DATA-005)."""
 

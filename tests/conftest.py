@@ -2,12 +2,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from ftms.data.session import open_program_database
+from ftms.data.program_models import PointRow
+from ftms.data.session import open_library_database, open_program_database
 from ftms.domain.people import Actor, Role
-from ftms.services.inputs import ConfigurationInput, ProgramInput
-from ftms.services.overview import OverviewService
-from ftms.services.programs import ProgramService
-from ftms.services.requirements import RequirementService
+from ftms.services.container import create_services
+from ftms.services.inputs import ConfigurationInput, ProgramInput, RequirementInput
 
 
 @pytest.fixture
@@ -17,18 +16,28 @@ def sessions():
 
 
 @pytest.fixture
-def programs(sessions):
-    return ProgramService(sessions)
+def services(sessions):
+    return create_services(sessions, open_library_database())
 
 
 @pytest.fixture
-def requirements(sessions):
-    return RequirementService(sessions)
+def programs(services):
+    return services.programs
 
 
 @pytest.fixture
-def overview(sessions):
-    return OverviewService(sessions)
+def requirements(services):
+    return services.requirements
+
+
+@pytest.fixture
+def points(services):
+    return services.points
+
+
+@pytest.fixture
+def overview(services):
+    return services.overview
 
 
 @pytest.fixture
@@ -78,3 +87,23 @@ def ftr_values(program, ftr_required):
         "cg_pct_mac": 25,
         "configuration_id": program.configuration_id,
     }
+
+
+@pytest.fixture
+def accepted(requirements, program, ftr_values, fte):
+    """The ID of an accepted requirement."""
+    ftr = requirements.submit(program.id, RequirementInput(**ftr_values), fte)
+    requirements.start_review(ftr, fte)
+    requirements.accept(ftr, fte)
+    return ftr
+
+
+@pytest.fixture
+def set_status(sessions):
+    """Puts a test point in a status that no screen can reach yet."""
+
+    def change(point_id, status):
+        with sessions.begin() as session:
+            session.get_one(PointRow, point_id).status = status
+
+    return change

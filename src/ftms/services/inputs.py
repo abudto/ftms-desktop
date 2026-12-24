@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ftms.domain.errors import ValidationError
 from ftms.domain.requirements import Discipline, Priority, SpeedType
+from ftms.domain.test_points import CgLabel, WeightLabel
 from ftms.domain.units import UnitSystem
 
 type Text = Annotated[str, Field(min_length=1)]
@@ -82,6 +83,25 @@ class RequirementInput(InputModel):
         return self
 
 
+class PointInput(InputModel):
+    """A test point (SRS-TP-002). A condition that is not specified is None."""
+
+    requirement_ids: tuple[int, ...] = Field(min_length=1, title="At least one requirement")
+    technique_code: Text = Field(title="Test technique")
+    title: Text = Field(title="Title")
+    alt_m: float | None = Field(None, title="Altitude")
+    speed_type: SpeedType = Field(SpeedType.KCAS, title="Speed type")
+    speed: float | None = Field(None, ge=0, title="Speed")
+    weight_kg: float | None = Field(None, gt=0, title="Weight")
+    weight_label: WeightLabel | None = Field(None, title="Weight label")
+    cg_pct_mac: float | None = Field(None, title="CG")
+    cg_label: CgLabel | None = Field(None, title="CG label")
+    configuration_id: int | None = Field(None, title="Configuration")
+    data_requirements: str = Field("", title="Data requirements")
+    notes: str = Field("", title="Notes")
+    runs_required: int = Field(1, ge=1, le=99, title="Good runs required")
+
+
 def _check_order(model: BaseModel, *pairs: tuple[str, str]) -> None:
     fields = type(model).model_fields
     for low_name, high_name in pairs:
@@ -109,7 +129,7 @@ def _message(title: str | None, kind: str, value: object, message: str) -> str:
         return message.removeprefix("Value error, ")
     if kind == "missing" or value is None or value == "":
         return f"{title} is required."
-    if kind == "string_too_short":
+    if kind in ("string_too_short", "too_short"):
         return f"{title} is required."
     if kind in ("float_parsing", "finite_number"):
         return f"{title} must be a number, for example 35000 or 0.78."

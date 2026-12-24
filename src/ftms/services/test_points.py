@@ -1,0 +1,257 @@
+"""Test points: create from requirements, change, delete and check (SRS section 3.3)."""
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from itertools import product
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload, sessionmaker
+
+from ftms.data.program_models import (
+    CounterRow,
+    PointRequirementRow,
+    PointRow,
+    ProgramRow,
+    RequirementRow,
+)
+from ftms.domain.errors import NotFoundError, ValidationError
+from ftms.domain.people import Actor
+from ftms.domain.statuses import RequirementStatus, TestPointStatus
+from ftms.domain.units import UnitSystem
+from ftms.services import audit
+from ftms.services.audit import AuditEntry
+from ftms.services.inputs import PointInput, RequirementInput, build
+from ftms.services.library import LibraryService
+from ftms.services.limits import Conditions, limit_warnings, read_limits
+from ftms.services.programs import writable_program
+from ftms.services.requirements import (
+    PLANNABLE,
+    change_requirement_status,
+    check_configuration,
+    requirement_number,
+)
+
+MAX_GRID = 100
+_TABLE = PointRow.__tablename__
+
+
+@dataclass(frozen=True)
+class Point:
+    id: int
+    number: str
+    content: PointInput
+    requirement_numbers: tuple[str, ...]
+    configuration_name: str | None
+    status: TestPointStatus
+
+    @property
+    def locked(self) -> bool:
+        """After Planned, only the notes can change (SRS-TP-010)."""
+        return self.status is not TestPointStatus.PLANNED
+
+
+def prefill(requirement: RequirementInput) -> dict[str, object]:
+    """Values a new point takes from its requirement; a range is left open (SRS-TP-001)."""
+
+    def single(low: float | None, high: float | None) -> float | None:
+        return low if low == high else None
+
+    return {
+        "title": requirement.title,
+        "alt_m": single(requirement.alt_min_m, requirement.alt_max_m),
+        "speed": single(requirement.speed_min, requirement.speed_max),
+        "speed_type": requirement.speed_type,
+        "weight_kg": requirement.weight_kg,
+        "cg_pct_mac": requirement.cg_pct_mac,
+        "configuration_id": requirement.configuration_id,
+        "data_requirements": requirement.parameters,
+    }
+
+
+def grid(
+    content: PointInput, altitudes_m: Sequence[float], speeds: Sequence[float]
+) -> list[PointInput]:
+    """One point for every combination of altitude and speed (SRS-TP-009)."""
+    if not altitudes_m or not speeds:
+        raise ValidationError("Give at least one altitude and one speed.")
+    if len(set(altitudes_m)) < len(altitudes_m) or len(set(speeds)) < len(speeds):
+        raise ValidationError("An altitude or speed is listed twice.")
+    if len(altitudes_m) * len(speeds) > MAX_GRID:
+        raise ValidationError(f"A grid can have up to {MAX_GRID} points.")
+    return [
+        build(PointInput, **{**content.model_dump(), "alt_m": altitude, "speed": speed})
+        for altitude, speed in product(altitudes_m, speeds)
+    ]
+
+
+class PointService:
+    def __init__(self, sessions: sessionmaker[Session], library: LibraryService) -> None:
+        self._sessions = sessions
+        self._library = library
+
+    def find(self, program_id: int, status: TestPointStatus | None = None) -> list[Point]:
+        query = (
+            select(PointRow)
+            .where(PointRow.program_id == program_id)
+            .options(selectinload(PointRow.requirements), selectinload(PointRow.configuration))
+            .order_by(PointRow.technique_code, PointRow.tp_number)
+        )
+        if status is not None:
+            query = query.where(PointRow.status == status)
+        with self._sessions() as session:
+            return [_point(row) for row in session.scalars(query)]
+
+    def get(self, point_id: int) -> Point:
+        with self._sessions() as session:
+            return _point(_row(session, point_id))
+
+    def history(self, point_id: int) -> list[AuditEntry]:
+        with self._sessions() as session:
+            return audit.history(session, _TABLE, point_id)
+
+    def create(self, program_id: int, contents: Sequence[PointInput], actor: Actor) -> list[int]:
+        """Store new points, all or none, and return their IDs."""
+        known = {technique.code for technique in self._library.techniques()}
+        with self._sessions.begin() as session:
+            writable_program(session, program_id)
+            ids = []
+            for content in contents:
+                if content.technique_code not in known:
+                    raise ValidationError("Choose a test technique from the list.")
+                check_configuration(session, program_id, content.configuration_id)
+                row = PointRow(
+                    program_id=program_id,
+                    technique_code=content.technique_code,
+                    tp_number=_next_number(session, program_id, content.technique_code, actor),
+                    **content.model_dump(exclude={"requirement_ids", "technique_code"}),
+                    status=TestPointStatus.PLANNED,
+                    **audit.created(actor),
+                )
+                session.add(row)
+                session.flush()
+                audit.record_status(session, _TABLE, row.id, None, row.status, actor)
+                _link(session, row, content.requirement_ids, actor)
+                ids.append(row.id)
+            return ids
+
+    def update(self, point_id: int, content: PointInput, actor: Actor) -> None:
+        """Change a point. After Planned, only its notes can change (SRS-TP-010)."""
+        with self._sessions.begin() as session:
+            row = _row(session, point_id)
+            writable_program(session, row.program_id)
+            old = _point(row).content
+            if content.technique_code != old.technique_code:
+                raise ValidationError("The technique is part of the ID, so it cannot change.")
+            if row.status != TestPointStatus.PLANNED:
+                if content != old.model_copy(update={"notes": content.notes}):
+                    raise ValidationError(
+                        f"{_number(row)} is {row.status}. Only its notes can change now, because "
+                        "its hazard analysis was approved for these conditions."
+                    )
+                row.notes = content.notes
+            else:
+                check_configuration(session, row.program_id, content.configuration_id)
+                values = content.model_dump(exclude={"requirement_ids", "technique_code"})
+                for name, value in values.items():
+                    setattr(row, name, value)
+                removed = set(old.requirement_ids) - set(content.requirement_ids)
+                for link in list(row.links):
+                    if link.requirement_id in removed:
+                        session.delete(link)
+                added = [i for i in content.requirement_ids if i not in old.requirement_ids]
+                _link(session, row, added, actor)
+            audit.mark_updated(row, actor)
+
+    def delete(self, point_id: int, actor: Actor) -> None:
+        """Delete a point that is still Planned (SRS-TP-011). Its audit records stay."""
+        with self._sessions.begin() as session:
+            row = _row(session, point_id)
+            writable_program(session, row.program_id)
+            if row.status != TestPointStatus.PLANNED:
+                raise ValidationError(f"{_number(row)} is {row.status}, so it cannot be deleted.")
+            comment = f"{_number(row)}: {row.title}"
+            audit.record_status(session, _TABLE, row.id, row.status, "Deleted", actor, comment)
+            session.delete(row)
+
+    def limit_warnings(self, program_id: int, contents: Iterable[PointInput]) -> list[list[str]]:
+        """For each point, its conditions outside the program limits (SRS-TP-008)."""
+        with self._sessions() as session:
+            units = UnitSystem(session.get_one(ProgramRow, program_id).unit_system)
+            limits = read_limits(session, program_id)
+        return [
+            limit_warnings(
+                Conditions(
+                    item.alt_m, item.speed, item.speed_type, item.weight_kg, item.cg_pct_mac
+                ),
+                limits,
+                units,
+                one_point=True,
+            )
+            for item in contents
+        ]
+
+
+def point_number(technique_code: str, number: int) -> str:
+    """The ID shown to users (SRS-TP-002)."""
+    return f"{technique_code}-{number:02d}"
+
+
+def _number(row: PointRow) -> str:
+    return point_number(row.technique_code, row.tp_number)
+
+
+def _row(session: Session, point_id: int) -> PointRow:
+    row = session.get(PointRow, point_id)
+    if row is None:
+        raise NotFoundError("This test point does not exist.")
+    return row
+
+
+def _next_number(session: Session, program_id: int, technique_code: str, actor: Actor) -> int:
+    """Count up, also past deleted points, so a number is never reused."""
+    counter = session.get(CounterRow, (program_id, technique_code))
+    if counter is None:
+        counter = CounterRow(
+            program_id=program_id,
+            technique_code=technique_code,
+            last_number=0,
+            **audit.created(actor),
+        )
+        session.add(counter)
+    counter.last_number += 1
+    audit.mark_updated(counter, actor)
+    return counter.last_number
+
+
+def _link(session: Session, row: PointRow, requirement_ids: Iterable[int], actor: Actor) -> None:
+    """Link requirements to a point. The first point makes a requirement Planned."""
+    for requirement_id in requirement_ids:
+        requirement = session.get(RequirementRow, requirement_id)
+        if requirement is None or requirement.program_id != row.program_id:
+            raise ValidationError("Choose requirements of this program.")
+        if requirement.status not in PLANNABLE:
+            raise ValidationError(
+                f"{requirement_number(requirement.ftr_number)} is {requirement.status}. "
+                "Only an accepted requirement can have test points."
+            )
+        if requirement.status == RequirementStatus.ACCEPTED:
+            change_requirement_status(session, requirement, RequirementStatus.PLANNED, actor)
+        session.add(
+            PointRequirementRow(
+                test_point_id=row.id, requirement_id=requirement_id, **audit.created(actor)
+            )
+        )
+
+
+def _point(row: PointRow) -> Point:
+    requirements = sorted(row.requirements, key=lambda item: item.ftr_number)
+    values = {name: getattr(row, name) for name in PointInput.model_fields if hasattr(row, name)}
+    values["requirement_ids"] = tuple(item.id for item in requirements)
+    return Point(
+        id=row.id,
+        number=_number(row),
+        content=PointInput.model_validate(values),
+        requirement_numbers=tuple(requirement_number(item.ftr_number) for item in requirements),
+        configuration_name=row.configuration.name if row.configuration else None,
+        status=TestPointStatus(row.status),
+    )

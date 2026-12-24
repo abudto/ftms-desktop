@@ -2,7 +2,7 @@
 
 **Project:** Flight Test Management System (FTMS), desktop app
 **Owner:** Achmad Budi Utomo
-**Version:** 1.1
+**Version:** 1.2
 **Date:** 2026-12-24
 **Status:** Approved by owner, 2026-12-24
 **Parent documents:** `PRD.md`, `SRS.md`
@@ -85,17 +85,22 @@ FTMS_desktop_app/
 │   │   ├── statuses.py
 │   │   ├── risk.py
 │   │   ├── units.py
+│   │   ├── atmosphere.py      # Mach to KCAS, for limits and the envelope plot
 │   │   └── errors.py
 │   ├── data/
 │   │   ├── program_models.py  # tables in ftms.db
 │   │   ├── library_models.py  # tables in hazard_library.db
 │   │   ├── session.py         # engines and sessions for both databases
-│   │   └── migrations/        # Alembic
+│   │   ├── migrations/        # Alembic, program database
+│   │   └── library_migrations/ # Alembic, hazard library
 │   ├── services/
+│   │   ├── container.py       # opens both databases and creates the services
 │   │   ├── programs.py
 │   │   ├── overview.py        # counts and latest activity of a program
 │   │   ├── requirements.py
 │   │   ├── test_points.py
+│   │   ├── library.py         # techniques (later: library hazards)
+│   │   ├── limits.py          # checks against program limits
 │   │   ├── hazards.py         # FTHA workflow, library matching, copy-on-select
 │   │   ├── test_cards.py      # create cards from test points
 │   │   ├── sequencing.py      # flights, sequences of cards, safety gate, build-up checks
@@ -111,7 +116,7 @@ FTMS_desktop_app/
 │   │   ├── main_window.py
 │   │   ├── theme.py           # light theme, status and risk colours
 │   │   ├── views/             # one module per workflow screen
-│   │   └── widgets/           # envelope plot, risk matrix, status badge
+│   │   └── widgets/           # envelope plot, forms, record tables and details
 │   └── sample/
 │       ├── sample_program.py  # synthetic demo program
 │       └── starter_library.yaml
@@ -154,7 +159,8 @@ The same pattern is used for test points (SRS-TP-005), FTHAs (SRS-HA-009) and fl
 | Ready | Its card is added to a sequence | Scheduled |
 | Scheduled | Its card is removed from the sequence | Ready |
 | Scheduled | Logged as Good | Flown |
-| Flown | FTE confirms the result | Cleared |
+| Flown | FTE confirms the result, all required good runs done | Cleared |
+| Flown | FTE confirms the result, more good runs required | Ready, or Planned without an approved FTHA |
 | Scheduled | Logged as Repeat, Abort or No-test | Ready |
 | Ready or Scheduled | FTHA superseded by an unapproved revision | Planned |
 
@@ -193,7 +199,7 @@ def assert_card_cleared_for_flight(card_id) -> None:
         raise SafetyGateError(point_id, reason=hazards.why_not_approved(point_id))
 ```
 
-`why_not_approved` returns a readable reason, e.g. "TP-012 is covered by THA-004 rev 2, which is in Draft". The UI shows it as is.
+`why_not_approved` returns a readable reason, e.g. "STALL-01 is covered by THA-004 rev 2, which is in Draft". The UI shows it as is.
 
 Tests cover: no FTHA, FTHA in Draft, FTHA Submitted, FTHA Rejected, FTHA approved then revised, and approved (passes).
 
@@ -244,7 +250,8 @@ Speeds are stored in KCAS or as a Mach number, in both unit systems. Altitude an
 | `program_limits` | program_id, vmo_kcas, mmo, max_alt_m, min_weight_kg, max_weight_kg, cg_fwd_pct_mac, cg_aft_pct_mac, nz_min, nz_max |
 | `risk_matrix_cell` | program_id, severity, probability, risk_level |
 | `flight_test_requirement` | id, program_id, ftr_number, title, discipline, requester, objective, parameters, alt_min_m, alt_max_m, speed_min, speed_max, speed_type, weight_kg, cg_pct_mac, configuration_id, success_criteria, priority, cert_reference, status, return_reason |
-| `test_point` | id, program_id, tp_number, technique_code, alt_m, speed, speed_type, weight_kg, cg_pct_mac, configuration_id, data_requirements, notes, status |
+| `test_point` | id, program_id, technique_code, tp_number, title, alt_m, speed, speed_type, weight_kg, weight_label, cg_pct_mac, cg_label, configuration_id, data_requirements, notes, runs_required, status. Shown as `<technique_code>-<tp_number>` |
+| `test_point_counter` | program_id, technique_code, last_number. Keeps numbers from being reused |
 | `test_point_requirement` | test_point_id, requirement_id (many to many) |
 | `test_point_prerequisite` | test_point_id, requires_test_point_id |
 | `ftha` | id, program_id, tha_number, revision, is_current, title, technique_code, overall_risk, status, author, approver, approved_at, rejection_reason |
@@ -262,7 +269,7 @@ Speeds are stored in KCAS or as a Mach number, in both unit systems. Altitude an
 | Table | Key columns |
 |---|---|
 | `library_meta` | schema_version, library_version, name |
-| `technique` | code, name, description (e.g. `STALL`, `LEVEL_ACCEL`, `SAWTOOTH`, `TO_PERF`, `LDG_PERF`) |
+| `technique` | code, name, description (`STALL`, `ACCEL`, `CLIMB`, `TO`, `LDG`, `LEVEL`, `SYS`). The code starts each test point ID |
 | `hazard` | id, hl_number, version, description, causes, effects, mitigations, emergency_procedures, default_severity, default_probability, active |
 | `hazard_technique` | hazard_id, technique_code (or `ALL`) |
 | `hazard_tag` | hazard_id, tag_type (flight_phase, envelope_region, aircraft_category, system), tag_value |
@@ -281,7 +288,7 @@ The app uses Qt's Fusion style with a light theme on every system, set once in `
 | Overview | Counts of requirements by status, a button for each workflow screen, latest status changes (SRS-PRG-006) |
 | Program | Program details, configurations, limits, risk matrix editor |
 | Requirements | Table of FTRs with status filter; detail form; Accept / Return buttons |
-| Test points | Table + envelope plot side by side; "create from requirement" and grid generator |
+| Test points | Table + envelope plot side by side; "new from requirement" and grid generator; details with edit and delete |
 | Hazard analysis | List of FTHAs; editor with suggested hazards panel, risk matrix widget, Submit / Approve / Reject |
 | Hazard library | Browse, edit, retire library hazards |
 | Test cards | Table of cards; create a card from a test point; edit procedure, limits and abort criteria; badge when the FTHA is not approved |
@@ -360,3 +367,4 @@ The design leaves room for Phase 2 without changes to Phase 1 tables:
 | 0.1 | 2026-12-23 | First draft |
 | 1.0 | 2026-12-23 | Approved. Test cards are their own records and come before the sequence; the sequence PDF includes all its cards (D-8) |
 | 1.1 | 2026-12-24 | Approved. `audit_log` gains `user_role`, because SRS 2.2 stores the role with each action. Requirement weight and CG columns named with their units. Storage of speeds stated. Overview screen and light theme added. The condition columns of `flight_test_requirement` may be empty |
+| 1.2 | 2026-12-24 | Approved. Test points: readable IDs with a counter, required runs, Flown → Ready/Planned, technique codes, Mach to KCAS conversion, and a separate migration folder for the hazard library |

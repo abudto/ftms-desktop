@@ -2,7 +2,7 @@
 
 **Project:** Flight Test Management System (FTMS), desktop app
 **Owner:** Achmad Budi Utomo
-**Version:** 1.1
+**Version:** 1.2
 **Date:** 2026-12-24
 **Status:** Approved by owner, 2026-12-24
 
@@ -39,9 +39,10 @@ In Phase 1 there is one person at the keyboard, who switches between these roles
 - A returned requirement carries the FTE's reason.
 
 ### W3. Test point matrix
-- Test points are created from accepted requirements. Each point links to one or more requirement IDs.
-- Fields: point ID, test technique/maneuver, altitude, Mach/KCAS, weight, CG, configuration, data requirements, status.
-- Status flow: **Planned → Ready (FTHA approved) → Scheduled (its card is in a sequence) → Flown → Cleared**. A Repeat, Abort or No-test result returns the point to Ready so it can be scheduled again.
+- Test points are created from accepted requirements, one at a time or as a grid of altitudes and speeds. Each point links to one or more requirement IDs.
+- Fields: point ID (from its technique, e.g. STALL-01), title, test technique/maneuver, altitude, Mach/KCAS, weight, CG, configuration (conditions are optional), data requirements, number of good runs required, status.
+- Conditions can be changed only while a point is Planned, so an approved FTHA always covers the conditions that will be flown.
+- Status flow: **Planned → Ready (FTHA approved) → Scheduled (its card is in a sequence) → Flown → Cleared**. A Repeat, Abort or No-test result returns the point to Ready so it can be scheduled again. So does a Good result while more good runs are required.
 - Envelope plot: altitude vs speed, coloured by status.
 
 ### W4. Flight test hazard analysis (FTHA)
@@ -188,3 +189,4 @@ Accepted with the approval of these documents on 2026-12-23.
 | 0.1 | 2026-12-22 | First draft |
 | 1.0 | 2026-12-23 | Approved. Test cards now come before the test sequence; a sequence holds one or more cards, and its PDF includes them |
 | 1.1 | 2026-12-24 | Approved. Test conditions of a requirement are optional (W2). Program overview added (W1, FR-PRG-02) |
+| 1.2 | 2026-12-24 | Approved. W3: readable point IDs, optional conditions, required runs, and conditions locked once a point is Ready |

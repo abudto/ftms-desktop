@@ -6,9 +6,10 @@ from datetime import datetime
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from ftms.data.program_models import AuditRow, ProgramRow, RequirementRow
+from ftms.data.program_models import AuditRow, PointRow, ProgramRow, RequirementRow
 from ftms.domain.statuses import RequirementStatus
 from ftms.services.requirements import requirement_number
+from ftms.services.test_points import point_number
 
 
 @dataclass(frozen=True)
@@ -46,26 +47,39 @@ class OverviewService:
 
 
 def _latest(session: Session, program_id: int, limit: int) -> list[Activity]:
+    is_program = and_(
+        AuditRow.table_name == ProgramRow.__tablename__, AuditRow.record_id == program_id
+    )
     is_requirement = and_(
         AuditRow.table_name == RequirementRow.__tablename__,
         AuditRow.record_id == RequirementRow.id,
     )
-    is_program = and_(
-        AuditRow.table_name == ProgramRow.__tablename__, AuditRow.record_id == program_id
+    is_point = and_(
+        AuditRow.table_name == PointRow.__tablename__, AuditRow.record_id == PointRow.id
     )
     rows = session.execute(
-        select(AuditRow, RequirementRow)
+        select(AuditRow, RequirementRow, PointRow)
         .outerjoin(RequirementRow, is_requirement)
-        .where(or_(is_program, RequirementRow.program_id == program_id))
+        .outerjoin(PointRow, is_point)
+        .where(
+            or_(
+                is_program,
+                RequirementRow.program_id == program_id,
+                PointRow.program_id == program_id,
+            )
+        )
         .order_by(AuditRow.id.desc())
         .limit(limit)
     )
     return [
-        Activity(
-            entry.timestamp_utc,
-            f"{requirement_number(ftr.ftr_number)}: {ftr.title}" if ftr else "Program",
-            entry.new_value,
-            entry.user_name,
-        )
-        for entry, ftr in rows
+        Activity(entry.timestamp_utc, _subject(ftr, point), entry.new_value, entry.user_name)
+        for entry, ftr, point in rows
     ]
+
+
+def _subject(ftr: RequirementRow | None, point: PointRow | None) -> str:
+    if ftr is not None:
+        return f"{requirement_number(ftr.ftr_number)}: {ftr.title}"
+    if point is not None:
+        return f"{point_number(point.technique_code, point.tp_number)}: {point.title}"
+    return "Program"

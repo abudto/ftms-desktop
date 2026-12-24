@@ -1,8 +1,6 @@
 """Forms of the Requirements screen."""
 
-from collections.abc import Sequence
-
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QWidget
+from PySide6.QtWidgets import QLabel, QLineEdit, QWidget
 
 from ftms.domain.people import Actor
 from ftms.domain.requirements import Discipline, Priority, SpeedType
@@ -11,7 +9,14 @@ from ftms.services.inputs import RequirementInput, build
 from ftms.services.programs import Program
 from ftms.services.requirements import Requirement
 from ftms.ui.context import AppContext
-from ftms.ui.widgets.forms import FormDialog, NumberEdit, choice, text_area
+from ftms.ui.widgets.forms import (
+    FormDialog,
+    NumberEdit,
+    choice,
+    configuration_choice,
+    row_of,
+    text_area,
+)
 
 
 class RequirementDialog(FormDialog):
@@ -47,12 +52,9 @@ class RequirementDialog(FormDialog):
         self.speed_max = NumberEdit(old.speed_max if old else None)
         self.weight = NumberEdit(old.weight_kg if old else None, weight, units)
         self.cg = NumberEdit(old.cg_pct_mac if old else None)
-        self.configuration = QComboBox()
-        self.configuration.addItem("Not specified", None)
-        for item in context.programs.configurations(program.id):
-            self.configuration.addItem(item.name, item.id)
-        if old and old.configuration_id is not None:
-            self.configuration.setCurrentIndex(self.configuration.findData(old.configuration_id))
+        self.configuration = configuration_choice(
+            context.programs.configurations(program.id), old.configuration_id if old else None
+        )
         self.success_criteria = text_area(old.success_criteria if old else "")
         self.cert_reference = QLineEdit(old.cert_reference if old else "")
         self.cert_reference.setPlaceholderText("Optional, for example CS 25.103")
@@ -65,9 +67,9 @@ class RequirementDialog(FormDialog):
         self.form.addRow("Parameters to measure", self.parameters)
         self.form.addRow(QLabel("Test conditions: leave a field blank if it does not apply."))
         altitude_label = f"Altitude ({unit_label(altitude, units)})"
-        self.form.addRow(altitude_label, _row([self.alt_min, QLabel("to"), self.alt_max]))
+        self.form.addRow(altitude_label, row_of([self.alt_min, QLabel("to"), self.alt_max]))
         speeds = [self.speed_min, QLabel("to"), self.speed_max, self.speed_type]
-        self.form.addRow("Speed", _row(speeds))
+        self.form.addRow("Speed", row_of(speeds))
         self.form.addRow(f"Weight ({unit_label(weight, units)})", self.weight)
         self.form.addRow("CG (% MAC)", self.cg)
         self.form.addRow("Configuration", self.configuration)
@@ -131,10 +133,3 @@ class ReturnDialog(FormDialog):
         )
         self._context.refresh()
         return True
-
-
-def _row(widgets: Sequence[QWidget]) -> QHBoxLayout:
-    row = QHBoxLayout()
-    for widget in widgets:
-        row.addWidget(widget)
-    return row

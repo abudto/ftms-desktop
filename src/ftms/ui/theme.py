@@ -11,7 +11,7 @@ from PySide6.QtGui import QBrush, QColor, QPalette
 from PySide6.QtWidgets import QApplication, QPushButton, QTableWidgetItem
 
 from ftms.domain.risk import RiskLevel
-from ftms.domain.statuses import RequirementStatus
+from ftms.domain.statuses import RequirementStatus, TestPointStatus
 
 
 class Colours(NamedTuple):
@@ -24,6 +24,7 @@ _BLUE = Colours("#E8EAF6", "#303F9F")
 _AMBER = Colours("#FFF3E0", "#A84300")
 _RED = Colours("#FCEBEB", "#A32D2D")
 _GREEN = Colours("#EAF3DE", "#33691E")
+_PURPLE = Colours("#F3E5F5", "#7B1FA2")
 
 STATUS_COLOURS: dict[RequirementStatus, Colours] = {
     RequirementStatus.SUBMITTED: _BLUE,
@@ -32,6 +33,13 @@ STATUS_COLOURS: dict[RequirementStatus, Colours] = {
     RequirementStatus.ACCEPTED: _GREEN,
     RequirementStatus.PLANNED: _GREY,
     RequirementStatus.SATISFIED: _GREEN,
+}
+POINT_COLOURS: dict[TestPointStatus, Colours] = {
+    TestPointStatus.PLANNED: _GREY,
+    TestPointStatus.READY: _BLUE,
+    TestPointStatus.SCHEDULED: _AMBER,
+    TestPointStatus.FLOWN: _PURPLE,
+    TestPointStatus.CLEARED: _GREEN,
 }
 RISK_COLOURS: dict[RiskLevel, Colours] = {
     RiskLevel.LOW: _GREEN,

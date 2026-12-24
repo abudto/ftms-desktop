@@ -17,10 +17,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ftms.domain.statuses import RequirementStatus
+from ftms.domain.statuses import RequirementStatus, TestPointStatus
 from ftms.services.audit import format_utc
 from ftms.ui.context import AppContext
-from ftms.ui.theme import STATUS_COLOURS, Colours, coloured_item, make_primary
+from ftms.ui.theme import POINT_COLOURS, STATUS_COLOURS, Colours, coloured_item, make_primary
 
 _TILES_PER_ROW = 3
 
@@ -136,9 +136,11 @@ class _CountCard(QFrame):
 
 
 def _status_item(status: str) -> QTableWidgetItem:
-    """Requirement statuses get their colour; "Active" and "Archived" stay plain."""
+    """Workflow statuses get their colour; "Active" and "Archived" stay plain."""
     if status in RequirementStatus:
         return coloured_item(status, STATUS_COLOURS[RequirementStatus(status)])
+    if status in TestPointStatus:
+        return coloured_item(status, POINT_COLOURS[TestPointStatus(status)])
     item = QTableWidgetItem(status)
     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
     return item

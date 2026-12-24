@@ -17,6 +17,7 @@ from ftms.ui.context import AppContext
 from ftms.ui.views.overview_view import OverviewView
 from ftms.ui.views.program_view import ProgramView
 from ftms.ui.views.requirements_view import RequirementsView
+from ftms.ui.views.test_points_view import PointsView
 from ftms.ui.widgets.actor_dialog import ActorDialog
 
 # In workflow order (SDD section 9).
@@ -64,6 +65,7 @@ class MainWindow(QMainWindow):
         built: dict[str, QWidget] = {
             "Program": ProgramView(context),
             "Requirements": RequirementsView(context),
+            "Test points": PointsView(context),
         }
         steps = SCREENS[1:]
         overview = OverviewView(context, steps, [name for name in steps if name not in built])

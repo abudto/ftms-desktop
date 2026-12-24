@@ -27,6 +27,8 @@ TEST_POINT_ALLOWED = {
     ("Scheduled", "Ready"),
     ("Scheduled", "Planned"),
     ("Flown", "Cleared"),
+    ("Flown", "Ready"),
+    ("Flown", "Planned"),
 }
 FTHA_ALLOWED = {
     ("Draft", "Submitted"),
