@@ -1,12 +1,16 @@
 """Checked input for the services. `build` turns Pydantic errors into readable messages."""
 
+from datetime import date
 from typing import Annotated, Self
 
 import pydantic
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from ftms.domain.envelope import Region
 from ftms.domain.errors import ValidationError
 from ftms.domain.requirements import Discipline, Priority, SpeedType
+from ftms.domain.risk import Probability, RiskLevel, Severity
+from ftms.domain.statuses import PointResult
 from ftms.domain.test_points import CgLabel, WeightLabel
 from ftms.domain.units import UnitSystem
 
@@ -49,6 +53,7 @@ class LimitsInput(InputModel):
     cg_aft_pct_mac: float | None = Field(None, title="Aft CG limit")
     nz_min: float | None = Field(None, title="Minimum load factor")
     nz_max: float | None = Field(None, title="Maximum load factor")
+    stall_speed_kcas: float | None = Field(None, gt=0, title="Stall speed")
 
     @model_validator(mode="after")
     def _check_ranges(self) -> Self:
@@ -100,6 +105,101 @@ class PointInput(InputModel):
     data_requirements: str = Field("", title="Data requirements")
     notes: str = Field("", title="Notes")
     runs_required: int = Field(1, ge=1, le=99, title="Good runs required")
+
+
+class FthaInput(InputModel):
+    """The heading of a hazard analysis (SRS-HA-002)."""
+
+    title: Text = Field(title="Title")
+    point_ids: tuple[int, ...] = Field(title="Test points")
+    raised_risk: RiskLevel | None = Field(None, title="Raised overall risk")
+
+
+class HazardInput(InputModel):
+    """One hazard of an analysis (SRS-HA-003). Ratings can be missing until it is submitted."""
+
+    description: Text = Field(title="Hazard")
+    causes: str = Field("", title="Causes")
+    effects: str = Field("", title="Effects")
+    mitigations: str = Field("", title="Mitigations")
+    minimizing_procedures: str = Field("", title="Minimizing procedures")
+    emergency_procedures: str = Field("", title="Emergency procedures")
+    severity_before: Severity | None = Field(None, title="Severity before mitigation")
+    probability_before: Probability | None = Field(None, title="Probability before mitigation")
+    severity_after: Severity | None = Field(None, title="Severity after mitigation")
+    probability_after: Probability | None = Field(None, title="Probability after mitigation")
+
+
+class LibraryHazardInput(InputModel):
+    """A reusable hazard with its metadata (SRS-HL-002, SRS-HL-003)."""
+
+    description: Text = Field(title="Hazard")
+    causes: Text = Field(title="Typical causes")
+    effects: Text = Field(title="Typical effects")
+    mitigations: Text = Field(title="Typical mitigations")
+    emergency_procedures: Text = Field(title="Typical emergency procedures")
+    severity: Severity = Field(title="Default severity")
+    probability: Probability = Field(title="Default probability")
+    techniques: tuple[str, ...] = Field(min_length=1, title="At least one technique")
+    regions: tuple[Region, ...] = Field((), title="Regions")
+    phases: tuple[Text, ...] = Field((), title="Flight phases")
+    categories: tuple[Text, ...] = Field((), title="Aircraft categories")
+    systems: tuple[Text, ...] = Field((), title="Systems")
+
+
+class CardInput(InputModel):
+    """What the user writes on a test card; the rest comes from its point (SRS-CARD-002)."""
+
+    tolerances: str = Field("", title="Tolerances")
+    procedure_steps: Text = Field(title="Procedure steps")
+    data_to_record: str = Field("", title="Data to record")
+    limits: str = Field("", title="Limits")
+    abort_criteria: Text = Field(title="Abort criteria")
+
+
+class FlightInput(InputModel):
+    """A planned flight (SRS-SEQ-001)."""
+
+    flight_number: Text = Field(title="Flight number")
+    planned_date: date = Field(title="Planned date")
+    configuration_id: int | None = Field(None, title="Configuration")
+    pilot: Text = Field(title="Pilot")
+    copilot: str = Field("", title="Co-pilot")
+    fte: Text = Field(title="Flight test engineer")
+
+
+class FlightLogInput(InputModel):
+    """What is recorded for a whole flight (SRS-LOG-001)."""
+
+    configuration_id: int | None = Field(None, title="Configuration")
+    pilot: Text = Field(title="Pilot")
+    copilot: str = Field("", title="Co-pilot")
+    fte: Text = Field(title="Flight test engineer")
+    takeoff_weight_kg: float | None = Field(None, gt=0, title="Takeoff weight")
+    fuel_kg: float | None = Field(None, ge=0, title="Fuel at takeoff")
+    takeoff_utc: AwareDatetime | None = Field(None, title="Takeoff time")
+    landing_utc: AwareDatetime | None = Field(None, title="Landing time")
+
+    @model_validator(mode="after")
+    def _check_times(self) -> Self:
+        _check_order(self, ("takeoff_utc", "landing_utc"))
+        return self
+
+
+class PointLogInput(InputModel):
+    """What is recorded for one test card (SRS-LOG-002)."""
+
+    result: PointResult = Field(title="Result")
+    on_condition_start_utc: AwareDatetime | None = Field(None, title="Start of time on condition")
+    on_condition_end_utc: AwareDatetime | None = Field(None, title="End of time on condition")
+    pilot_comments: str = Field("", title="Pilot comments")
+    fte_comments: str = Field("", title="FTE comments")
+    anomalies: str = Field("", title="Anomalies")
+
+    @model_validator(mode="after")
+    def _check_times(self) -> Self:
+        _check_order(self, ("on_condition_start_utc", "on_condition_end_utc"))
+        return self
 
 
 def _check_order(model: BaseModel, *pairs: tuple[str, str]) -> None:

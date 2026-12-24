@@ -30,7 +30,7 @@ def test_SRS_PRG_006_overview_leads_to_each_built_screen(qtbot, context, program
     view = window.pages.currentWidget()
     assert view.total.number.text() == "0"
     assert view.activity.item(0, 2).text() == "Active"
-    assert not view.tiles["Flight log"].isEnabled()
+    assert all(tile.isEnabled() for tile in view.tiles.values())
 
     view.tiles["Requirements"].click()
     assert SCREENS[window.pages.currentIndex()] == "Requirements"

@@ -2,9 +2,9 @@
 
 **Project:** Flight Test Management System (FTMS), desktop app
 **Owner:** Achmad Budi Utomo
-**Version:** 1.2
+**Version:** 1.3 (draft)
 **Date:** 2026-12-24
-**Status:** Approved by owner, 2026-12-24
+**Status:** Version 1.2 approved by owner, 2026-12-24. Version 1.3 changes await the owner's review
 
 ---
 
@@ -47,11 +47,12 @@ In Phase 1 there is one person at the keyboard, who switches between these roles
 
 ### W4. Flight test hazard analysis (FTHA)
 - Each FTHA covers a test or a group of test points.
-- Each hazard has: description, cause, effect, mitigations, minimizing procedures, emergency/recovery procedures, severity, probability, and the resulting risk level (from a risk matrix).
+- Each hazard has: description, cause, effect, mitigations, minimizing procedures, emergency/recovery procedures, severity, probability and the resulting risk level (from a risk matrix), before and after mitigation.
 - Overall test risk: **Low / Medium / High**.
 - Status flow: **Draft → Submitted → Approved / Rejected**. Approval records the approver's name and date.
 - **Hazard suggestion by metadata (automation, no AI):** when an FTHA is created, the app proposes hazards from the **hazard library** that match the test points' metadata (see section 6). The FTE accepts, edits or rejects each one.
 - **Safety gate:** a test card cannot be put into a test sequence until the FTHA covering its test point is approved.
+- Submitting an FTHA locks the conditions of its points, so the approver sees what will be flown.
 - Approved FTHAs are locked. A change creates a new revision.
 
 ### W5. Test cards
@@ -190,3 +191,4 @@ Accepted with the approval of these documents on 2026-12-23.
 | 1.0 | 2026-12-23 | Approved. Test cards now come before the test sequence; a sequence holds one or more cards, and its PDF includes them |
 | 1.1 | 2026-12-24 | Approved. Test conditions of a requirement are optional (W2). Program overview added (W1, FR-PRG-02) |
 | 1.2 | 2026-12-24 | Approved. W3: readable point IDs, optional conditions, required runs, and conditions locked once a point is Ready |
+| 1.3 | 2026-12-24 | Draft. W4: risk before and after mitigation, and conditions locked on submission |

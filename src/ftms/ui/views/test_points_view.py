@@ -19,17 +19,16 @@ from PySide6.QtWidgets import (
 from ftms.domain.errors import FtmsError
 from ftms.domain.people import Actor
 from ftms.domain.statuses import TestPointStatus
-from ftms.domain.units import Quantity, UnitSystem, format_quantity
-from ftms.services.limits import format_speed
+from ftms.domain.units import UnitSystem
+from ftms.services.conditions import altitude_text, condition_rows, speed_text
 from ftms.services.programs import Program
 from ftms.services.test_points import Point
 from ftms.ui.context import AppContext
 from ftms.ui.theme import POINT_COLOURS, badge_html, coloured_item, make_primary
-from ftms.ui.views.test_point_dialogs import GridDialog, PointDialog
+from ftms.ui.views.test_point_dialogs import GridDialog, PointDialog, PrerequisitesDialog
 from ftms.ui.widgets.actor_dialog import ensure_actor
 from ftms.ui.widgets.envelope_plot import EnvelopePlot
 from ftms.ui.widgets.records import (
-    NOT_SPECIFIED,
     fields_html,
     history_html,
     record_table,
@@ -79,8 +78,11 @@ class PointsView(QWidget):
         self.delete_button.clicked.connect(self._delete)
         self.edit_button = QPushButton("Edit…")
         self.edit_button.clicked.connect(self._edit)
+        self.prerequisites_button = QPushButton("Prerequisites…")
+        self.prerequisites_button.clicked.connect(self._edit_prerequisites)
         actions = QHBoxLayout()
         actions.addStretch()
+        actions.addWidget(self.prerequisites_button)
         actions.addWidget(self.delete_button)
         actions.addWidget(self.edit_button)
         lower = QWidget()
@@ -113,7 +115,7 @@ class PointsView(QWidget):
         self.table.setRowCount(len(self._points))
         for row, point in enumerate(self._points):
             units = program.details.unit_system if program else UnitSystem.SI
-            altitude, speed = _altitude(point, units), _speed(point)
+            altitude, speed = altitude_text(point, units), speed_text(point)
             texts = [point.number, point.content.title, altitude or "", speed or ""]
             for column, text in enumerate(texts):
                 self.table.setItem(row, column, QTableWidgetItem(text))
@@ -153,6 +155,7 @@ class PointsView(QWidget):
         self.plot.highlight(point.id if point else None)
         writable = point is not None and program is not None and not program.archived
         self.edit_button.setVisible(writable)
+        self.prerequisites_button.setVisible(writable)
         self.delete_button.setVisible(writable and point is not None and not point.locked)
         if point is None or program is None:
             self.detail.setPlainText("Select a test point to see it here.")
@@ -169,18 +172,13 @@ class PointsView(QWidget):
     def _fields(self, point: Point, units: UnitSystem) -> list[tuple[str, str]]:
         content = point.content
         names = {item.code: item.name for item in self._context.library.techniques()}
-        weight = content.weight_kg
-        weight_text = None if weight is None else format_quantity(weight, Quantity.WEIGHT, units)
-        cg_text = None if content.cg_pct_mac is None else f"{content.cg_pct_mac:g} % MAC"
+        needed = [item.number for item in self._context.flights.prerequisites(point.id)]
         return [
             ("Requirements", ", ".join(point.requirement_numbers)),
             ("Technique", names.get(content.technique_code, content.technique_code)),
-            ("Altitude", _altitude(point, units) or NOT_SPECIFIED),
-            ("Speed", _speed(point) or NOT_SPECIFIED),
-            ("Weight", _with_label(weight_text, content.weight_label)),
-            ("CG", _with_label(cg_text, content.cg_label)),
-            ("Configuration", point.configuration_name or NOT_SPECIFIED),
+            *condition_rows(point, units),
             ("Good runs required", str(content.runs_required)),
+            ("Needs first", ", ".join(needed) or "None"),
             ("Data requirements", content.data_requirements or "None"),
             ("Notes", content.notes or "None"),
         ]
@@ -207,6 +205,11 @@ class PointsView(QWidget):
             point, program, actor = ready
             PointDialog(self._context, actor, program, point, self).exec()
 
+    def _edit_prerequisites(self) -> None:
+        if ready := self._ready():
+            point, program, actor = ready
+            PrerequisitesDialog(self._context, actor, program, point, self).exec()
+
     def _delete(self) -> None:
         if ready := self._ready():
             point, _, actor = ready
@@ -220,19 +223,3 @@ class PointsView(QWidget):
             except FtmsError as error:
                 QMessageBox.warning(self, point.number, str(error))
             self._context.refresh()
-
-
-def _altitude(point: Point, units: UnitSystem) -> str | None:
-    value = point.content.alt_m
-    return None if value is None else format_quantity(value, Quantity.ALTITUDE, units)
-
-
-def _speed(point: Point) -> str | None:
-    value = point.content.speed
-    return None if value is None else format_speed(value, point.content.speed_type)
-
-
-def _with_label(value: str | None, label: str | None) -> str:
-    if value and label:
-        return f"{value} ({label})"
-    return value or label or NOT_SPECIFIED

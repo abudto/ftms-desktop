@@ -36,6 +36,20 @@ class FthaStatus(StrEnum):
     REJECTED = "Rejected"
 
 
+class FlightStatus(StrEnum):
+    PLANNED = "Planned"
+    CLOSED = "Closed"
+
+
+class PointResult(StrEnum):
+    """How a test point went on a flight (SRS-LOG-002)."""
+
+    GOOD = "Good"
+    REPEAT = "Repeat"
+    ABORT = "Abort"
+    NO_TEST = "No-test"
+
+
 # SRS-FTR-003
 REQUIREMENT_FLOW: Mapping[RequirementStatus, frozenset[RequirementStatus]] = {
     RequirementStatus.SUBMITTED: frozenset({RequirementStatus.UNDER_REVIEW}),

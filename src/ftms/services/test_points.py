@@ -8,7 +8,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from ftms.data.program_models import (
+    CardRow,
     CounterRow,
+    FthaPointRow,
+    FthaRow,
     PointRequirementRow,
     PointRow,
     ProgramRow,
@@ -16,9 +19,15 @@ from ftms.data.program_models import (
 )
 from ftms.domain.errors import NotFoundError, ValidationError
 from ftms.domain.people import Actor
-from ftms.domain.statuses import RequirementStatus, TestPointStatus
+from ftms.domain.statuses import (
+    TEST_POINT_FLOW,
+    FthaStatus,
+    RequirementStatus,
+    TestPointStatus,
+    check_transition,
+)
 from ftms.domain.units import UnitSystem
-from ftms.services import audit
+from ftms.services import audit, coverage
 from ftms.services.audit import AuditEntry
 from ftms.services.inputs import PointInput, RequirementInput, build
 from ftms.services.library import LibraryService
@@ -99,11 +108,11 @@ class PointService:
         if status is not None:
             query = query.where(PointRow.status == status)
         with self._sessions() as session:
-            return [_point(row) for row in session.scalars(query)]
+            return [point_from_row(row) for row in session.scalars(query)]
 
     def get(self, point_id: int) -> Point:
         with self._sessions() as session:
-            return _point(_row(session, point_id))
+            return point_from_row(_row(session, point_id))
 
     def history(self, point_id: int) -> list[AuditEntry]:
         with self._sessions() as session:
@@ -139,7 +148,7 @@ class PointService:
         with self._sessions.begin() as session:
             row = _row(session, point_id)
             writable_program(session, row.program_id)
-            old = _point(row).content
+            old = point_from_row(row).content
             if content.technique_code != old.technique_code:
                 raise ValidationError("The technique is part of the ID, so it cannot change.")
             if row.status != TestPointStatus.PLANNED:
@@ -150,6 +159,7 @@ class PointService:
                     )
                 row.notes = content.notes
             else:
+                _check_not_under_review(session, row, content, old)
                 check_configuration(session, row.program_id, content.configuration_id)
                 values = content.model_dump(exclude={"requirement_ids", "technique_code"})
                 for name, value in values.items():
@@ -169,6 +179,21 @@ class PointService:
             writable_program(session, row.program_id)
             if row.status != TestPointStatus.PLANNED:
                 raise ValidationError(f"{_number(row)} is {row.status}, so it cannot be deleted.")
+            card = session.scalar(select(CardRow).where(CardRow.test_point_id == row.id))
+            if card is not None:
+                raise ValidationError(
+                    f"{_number(row)} has test card TC-{card.card_number:03d}, so it cannot be "
+                    "deleted."
+                )
+            covered = session.scalar(
+                select(FthaPointRow.ftha_id).where(FthaPointRow.test_point_id == row.id).limit(1)
+            )
+            if covered is not None:
+                ftha = session.get_one(FthaRow, covered)
+                raise ValidationError(
+                    f"{_number(row)} is part of {coverage.tha_number(ftha)}, so it cannot be "
+                    "deleted."
+                )
             comment = f"{_number(row)}: {row.title}"
             audit.record_status(session, _TABLE, row.id, row.status, "Deleted", actor, comment)
             session.delete(row)
@@ -207,6 +232,34 @@ def _row(session: Session, point_id: int) -> PointRow:
     return row
 
 
+def change_point_status(
+    session: Session,
+    row: PointRow,
+    new: TestPointStatus,
+    actor: Actor,
+    comment: str | None = None,
+) -> None:
+    old = TestPointStatus(row.status)
+    check_transition(TEST_POINT_FLOW, old, new)
+    row.status = new
+    audit.mark_updated(row, actor)
+    audit.record_status(session, _TABLE, row.id, old, new, actor, comment)
+
+
+def _check_not_under_review(
+    session: Session, row: PointRow, new: PointInput, old: PointInput
+) -> None:
+    """The approver must see the conditions that will be flown (SRS-TP-010)."""
+    ftha = coverage.current_ftha(session, row.id)
+    if ftha is None or ftha.status != FthaStatus.SUBMITTED:
+        return
+    if new != old.model_copy(update={"notes": new.notes}):
+        raise ValidationError(
+            f"{_number(row)} is in {coverage.tha_number(ftha)}, which waits for approval. "
+            "Only its notes can change now."
+        )
+
+
 def _next_number(session: Session, program_id: int, technique_code: str, actor: Actor) -> int:
     """Count up, also past deleted points, so a number is never reused."""
     counter = session.get(CounterRow, (program_id, technique_code))
@@ -243,7 +296,7 @@ def _link(session: Session, row: PointRow, requirement_ids: Iterable[int], actor
         )
 
 
-def _point(row: PointRow) -> Point:
+def point_from_row(row: PointRow) -> Point:
     requirements = sorted(row.requirements, key=lambda item: item.ftr_number)
     values = {name: getattr(row, name) for name in PointInput.model_fields if hasattr(row, name)}
     values["requirement_ids"] = tuple(item.id for item in requirements)

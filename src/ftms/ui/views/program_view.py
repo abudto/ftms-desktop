@@ -1,9 +1,14 @@
 """Program screen: details, configurations, limits and risk matrix (SRS section 3.1)."""
 
+import sqlite3
+from datetime import date
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -22,6 +27,8 @@ from ftms.domain.people import Actor
 from ftms.domain.risk import Probability, Severity
 from ftms.domain.units import from_si
 from ftms.services.programs import Configuration, Program
+from ftms.services.sample import NAME as SAMPLE_NAME
+from ftms.services.sample import load_sample
 from ftms.ui.context import AppContext
 from ftms.ui.theme import RISK_COLOURS, coloured_item, make_primary
 from ftms.ui.views.program_dialogs import (
@@ -51,10 +58,17 @@ class ProgramView(QWidget):
         self.new_button.clicked.connect(self._new_program)
         self.archive_button = QPushButton("Archive…")
         self.archive_button.clicked.connect(self._archive)
+        self.sample_button = QPushButton("Load sample program")
+        self.sample_button.clicked.connect(self._load_sample)
+        self.backup_button = QPushButton("Back up…")
+        self.backup_button.setToolTip("Saves all programs to a single file.")
+        self.backup_button.clicked.connect(self._back_up)
         top = QHBoxLayout()
         top.addWidget(self.selector)
         top.addWidget(self.new_button)
+        top.addWidget(self.sample_button)
         top.addStretch()
+        top.addWidget(self.backup_button)
         top.addWidget(self.archive_button)
 
         self.notice = QLabel()
@@ -110,6 +124,7 @@ class ProgramView(QWidget):
         for item in self._context.programs.all():
             suffix = " (archived)" if item.archived else ""
             self.selector.addItem(item.details.name + suffix, item.id)
+        self.sample_button.setVisible(self.selector.findText(SAMPLE_NAME) < 0)
         self.selector.setCurrentIndex(self.selector.findData(program.id) if program else -1)
 
         self.tabs.setVisible(program is not None)
@@ -121,6 +136,26 @@ class ProgramView(QWidget):
         if program is not None:
             self._show_program(program)
         self._update_buttons()
+
+    def _load_sample(self) -> None:
+        try:
+            self._context.open_program(load_sample(self._context.services))
+        except FtmsError as error:
+            QMessageBox.warning(self, "Sample program", str(error))
+
+    def _back_up(self) -> None:
+        name = f"FTMS backup {date.today().isoformat()}.db"
+        chosen, _ = QFileDialog.getSaveFileName(
+            self, "Back up", str(Path.home() / name), "FTMS database (*.db)"
+        )
+        if not chosen:
+            return
+        try:
+            self._context.backup.write(Path(chosen))
+        except (FtmsError, OSError, sqlite3.Error) as error:
+            QMessageBox.warning(self, "Back up", f"The backup was not saved: {error}")
+        else:
+            QMessageBox.information(self, "Back up", f"All programs were saved to {chosen}.")
 
     def _show_program(self, program: Program) -> None:
         details = program.details

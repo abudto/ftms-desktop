@@ -14,9 +14,15 @@ from PySide6.QtWidgets import (
 )
 
 from ftms.ui.context import AppContext
+from ftms.ui.views.cards_view import CardsView
+from ftms.ui.views.flight_log_view import FlightLogView
+from ftms.ui.views.hazard_view import HazardView
+from ftms.ui.views.library_view import LibraryView
 from ftms.ui.views.overview_view import OverviewView
 from ftms.ui.views.program_view import ProgramView
+from ftms.ui.views.reports_view import ReportsView
 from ftms.ui.views.requirements_view import RequirementsView
+from ftms.ui.views.sequence_view import SequenceView
 from ftms.ui.views.test_points_view import PointsView
 from ftms.ui.widgets.actor_dialog import ActorDialog
 
@@ -66,6 +72,12 @@ class MainWindow(QMainWindow):
             "Program": ProgramView(context),
             "Requirements": RequirementsView(context),
             "Test points": PointsView(context),
+            "Hazard analysis": HazardView(context),
+            "Hazard library": LibraryView(context),
+            "Test cards": CardsView(context),
+            "Sequence": SequenceView(context),
+            "Flight log": FlightLogView(context),
+            "Reports": ReportsView(context),
         }
         steps = SCREENS[1:]
         overview = OverviewView(context, steps, [name for name in steps if name not in built])

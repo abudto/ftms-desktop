@@ -6,8 +6,7 @@ from html import escape
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget
 
 from ftms.services.audit import AuditEntry, format_utc
-
-NOT_SPECIFIED = "Not specified"
+from ftms.services.conditions import NOT_SPECIFIED as NOT_SPECIFIED
 
 
 def record_table(columns: Sequence[str], stretch: int) -> QTableWidget:

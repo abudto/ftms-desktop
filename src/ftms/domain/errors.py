@@ -31,3 +31,7 @@ class ArchivedProgramError(FtmsError):
 
 class NotFoundError(FtmsError):
     """A record that was asked for does not exist."""
+
+
+class SafetyGateError(FtmsError):
+    """A test point has no approved hazard analysis, so it must not be flown (SRS-SEQ-003)."""

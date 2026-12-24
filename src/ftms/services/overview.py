@@ -1,15 +1,26 @@
 """Overview of one program: requirement counts and latest status changes (SRS-PRG-006)."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from ftms.data.program_models import AuditRow, PointRow, ProgramRow, RequirementRow
+from ftms.data.program_models import AuditRow, FlightRow, FthaRow, PointRow, RequirementRow
 from ftms.domain.statuses import RequirementStatus
+from ftms.services.coverage import tha_number
 from ftms.services.requirements import requirement_number
 from ftms.services.test_points import point_number
+
+# The records shown under latest activity, and how each one is named.
+_SUBJECTS: dict[Any, Callable[[Any], str]] = {
+    RequirementRow: lambda row: f"{requirement_number(row.ftr_number)}: {row.title}",
+    PointRow: lambda row: f"{point_number(row.technique_code, row.tp_number)}: {row.title}",
+    FthaRow: lambda row: f"{tha_number(row)} rev {row.revision}: {row.title}",
+    FlightRow: lambda row: f"Flight {row.flight_number}",
+}
 
 
 @dataclass(frozen=True)
@@ -47,39 +58,23 @@ class OverviewService:
 
 
 def _latest(session: Session, program_id: int, limit: int) -> list[Activity]:
-    is_program = and_(
-        AuditRow.table_name == ProgramRow.__tablename__, AuditRow.record_id == program_id
-    )
-    is_requirement = and_(
-        AuditRow.table_name == RequirementRow.__tablename__,
-        AuditRow.record_id == RequirementRow.id,
-    )
-    is_point = and_(
-        AuditRow.table_name == PointRow.__tablename__, AuditRow.record_id == PointRow.id
-    )
-    rows = session.execute(
-        select(AuditRow, RequirementRow, PointRow)
-        .outerjoin(RequirementRow, is_requirement)
-        .outerjoin(PointRow, is_point)
-        .where(
-            or_(
-                is_program,
-                RequirementRow.program_id == program_id,
-                PointRow.program_id == program_id,
-            )
+    of_program = [(AuditRow.table_name == "program") & (AuditRow.record_id == program_id)]
+    for table in _SUBJECTS:
+        ids = select(table.id).where(table.program_id == program_id)
+        of_program.append(
+            (AuditRow.table_name == table.__tablename__) & AuditRow.record_id.in_(ids)
         )
-        .order_by(AuditRow.id.desc())
-        .limit(limit)
+    rows = session.scalars(
+        select(AuditRow).where(or_(*of_program)).order_by(AuditRow.id.desc()).limit(limit)
     )
     return [
-        Activity(entry.timestamp_utc, _subject(ftr, point), entry.new_value, entry.user_name)
-        for entry, ftr, point in rows
+        Activity(row.timestamp_utc, _subject(session, row), row.new_value, row.user_name)
+        for row in rows
     ]
 
 
-def _subject(ftr: RequirementRow | None, point: PointRow | None) -> str:
-    if ftr is not None:
-        return f"{requirement_number(ftr.ftr_number)}: {ftr.title}"
-    if point is not None:
-        return f"{point_number(point.technique_code, point.tp_number)}: {point.title}"
+def _subject(session: Session, entry: AuditRow) -> str:
+    for table, name in _SUBJECTS.items():
+        if table.__tablename__ == entry.table_name:
+            return name(session.get_one(table, entry.record_id))
     return "Program"

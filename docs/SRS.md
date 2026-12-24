@@ -2,9 +2,9 @@
 
 **Project:** Flight Test Management System (FTMS), desktop app
 **Owner:** Achmad Budi Utomo
-**Version:** 1.2
+**Version:** 1.3 (draft)
 **Date:** 2026-12-24
-**Status:** Approved by owner, 2026-12-24
+**Status:** Version 1.2 approved by owner, 2026-12-24. Version 1.3 changes await the owner's review
 **Parent document:** `PRD.md`
 
 ---
@@ -67,8 +67,8 @@ One person uses the app and acts in these roles. Each record stores the name typ
 | ID | Requirement | Verif. | PRD |
 |---|---|---|---|
 | SRS-PRG-001 | The system shall allow the user to create a test program with: program name, aircraft type, aircraft serial/registration, description and objectives. | T | FR-PRG-01 |
-| SRS-PRG-002 | The system shall allow the user to define one or more aircraft configurations per program (name, description, e.g. "Cruise, gear up, flaps 0"). | T | FR-PRG-01 |
-| SRS-PRG-003 | The system shall allow the user to define program limits: Vmo (KCAS), Mmo, maximum altitude (ft), minimum and maximum weight (kg or lb), forward and aft CG limits (% MAC), and minimum and maximum load factor (g). | T | FR-PRG-01 |
+| SRS-PRG-002 | The system shall allow the user to define one or more aircraft configurations per program (name, description, e.g. "Cruise, gear up, flaps 0"). A configuration shall not change while a test point that uses it is covered by a Submitted or Approved FTHA. | T | FR-PRG-01 |
+| SRS-PRG-003 | The system shall allow the user to define program limits: Vmo (KCAS), Mmo, maximum altitude (ft), minimum and maximum weight (kg or lb), forward and aft CG limits (% MAC), minimum and maximum load factor (g), and optionally the stall speed (KCAS). | T | FR-PRG-01 |
 | SRS-PRG-004 | The system shall allow the user to archive a program; archived programs shall be read-only. | T | FR-PRG-01 |
 | SRS-PRG-005 | The system shall let the user choose the unit system per program (SI or imperial) and shall display values in that system. | T | FR-PRG-01 |
 | SRS-PRG-006 | The system shall show an overview of the open program with: the number of flight test requirements in total and by status, a way to open each workflow screen, and the latest status changes with user and time. | T | FR-PRG-02 |
@@ -99,24 +99,24 @@ One person uses the app and acts in these roles. Each record stores the name typ
 | SRS-TP-007 | The system shall display test points on an altitude vs speed plot, coloured by status, with the program speed and altitude limits drawn. Speed shall be shown in KCAS; Mach shall be converted with the standard atmosphere. The number of points that cannot be shown shall be stated. | D | FR-TP-03 |
 | SRS-TP-008 | The system shall warn when a test point lies outside the program limits. Conditions that are not specified shall not be checked. When altitude and speed are both given, the speed shall be checked against both Vmo and Mmo. | T | FR-TP-01 |
 | SRS-TP-009 | The system should allow several test points to be generated at once from a grid (e.g. three altitudes × four speeds), with a preview before they are saved. | T | FR-TP-01 |
-| SRS-TP-010 | The system shall allow a test point to be changed only while it is Planned, except its notes. | T | FR-TP-01 |
+| SRS-TP-010 | The system shall allow a test point to be changed only while it is Planned and not covered by a Submitted FTHA, except its notes. | T | FR-TP-01 |
 | SRS-TP-011 | The system shall allow a test point to be deleted only while it is Planned and has no dependent records. The deletion shall be written to the audit log. | T | FR-TP-01 |
 
 ### 3.4 Flight test hazard analysis (HA)
 
 | ID | Requirement | Verif. | PRD |
 |---|---|---|---|
-| SRS-HA-001 | The system shall allow an FTHA to be created covering one or more test points. | T | FR-HA-01 |
+| SRS-HA-001 | The system shall allow an FTHA to be created covering one or more test points. All its points shall have the same test technique. A test point shall be covered by at most one current FTHA. | T | FR-HA-01 |
 | SRS-HA-002 | Each FTHA shall have: ID (`THA-<NNN>`), revision number, title, test technique, covered test points, list of hazards, overall risk level, status, author, approver, and approval date. | T | FR-HA-01 |
-| SRS-HA-003 | Each hazard in an FTHA shall have: hazard description, cause(s), effect(s), mitigations, minimizing procedures, emergency/recovery procedures, severity, probability, and calculated risk level. | T | FR-HA-01 |
+| SRS-HA-003 | Each hazard in an FTHA shall have: hazard description, cause(s), effect(s), mitigations, minimizing procedures, emergency/recovery procedures, and the severity, probability and calculated risk level both before and after mitigation. The risk after mitigation shall not be higher than before. | T | FR-HA-01 |
 | SRS-HA-004 | When an FTHA is created, the system shall query the hazard library and list the library hazards whose metadata match the covered test points (see SRS-HL-003). | T | FR-HA-02 |
 | SRS-HA-005 | When the user selects a library hazard, the system shall copy it into the FTHA, storing the library hazard ID and library version it came from. | T | FR-HA-02 |
 | SRS-HA-006 | The user shall be able to edit a copied hazard and add hazards that do not exist in the library. | T | FR-HA-01 |
-| SRS-HA-007 | The system shall calculate each hazard's risk level from its severity and probability using the program's risk matrix. | T | FR-HA-03 |
-| SRS-HA-008 | The system shall set the FTHA's overall risk level to the highest risk level of its hazards. The FTE may raise it but not lower it. | T | FR-HA-03 |
-| SRS-HA-009 | The system shall enforce the FTHA status flow: Draft → Submitted → Approved or Rejected; Rejected → Draft. | T | FR-HA-04 |
-| SRS-HA-010 | The system shall not allow an FTHA to be submitted with no hazards, or with any hazard that has no mitigation. | T | FR-HA-04 |
-| SRS-HA-011 | The system shall record the approver's name and the date and time of approval. The approver's name shall differ from the author's name. | T | FR-HA-04 |
+| SRS-HA-007 | The system shall calculate each hazard's risk levels from its severity and probability using the program's risk matrix. A change of the matrix shall update Draft and Rejected FTHAs only. | T | FR-HA-03 |
+| SRS-HA-008 | The system shall set the FTHA's overall risk level to the highest risk level after mitigation of its hazards. The FTE may raise it but not lower it. | T | FR-HA-03 |
+| SRS-HA-009 | The system shall enforce the FTHA status flow: Draft → Submitted → Approved or Rejected; Rejected → Draft. A rejection shall require a reason of at least 10 characters. | T | FR-HA-04 |
+| SRS-HA-010 | The system shall not allow an FTHA to be submitted with no test points, with no hazards, or with any hazard that has no mitigation or no risk rating. | T | FR-HA-04 |
+| SRS-HA-011 | The system shall record the approver's name and the date and time of approval. The approver shall act in the Approver role, and the name shall differ from the name of everyone who created, edited or submitted that revision. | T | FR-HA-04 |
 | SRS-HA-012 | The system shall make an Approved FTHA read-only. Editing it shall create a new revision in Draft status; the previous revision shall remain stored and viewable. | T | FR-HA-05 |
 | SRS-HA-013 | The system shall show a disclaimer on the hazard suggestion screen: suggested hazards are a starting point, and the FTE and approver are responsible for completeness. | I | FR-HA-02 |
 | SRS-HA-014 | The system shall allow the FTHA to be exported as a PDF. | D | FR-HA-01 |
@@ -133,7 +133,7 @@ One person uses the app and acts in these roles. Each record stores the name typ
 |---|---|---|---|
 | SRS-HL-001 | The system shall store the hazard library in a database separate from the program database. | I | FR-HA-02 |
 | SRS-HL-002 | Each library hazard shall have: ID (`HL-<NNNN>`), version, hazard description, typical causes, typical effects, typical mitigations, typical emergency procedures, default severity, default probability, and metadata tags. | T | FR-HA-02 |
-| SRS-HL-003 | Metadata tags shall include: test technique(s), flight phase(s), envelope region(s), aircraft category(ies) and systems involved. A library hazard matches a test point when the point's test technique is among the hazard's techniques, or when the hazard is tagged "all techniques" and its envelope region matches the point. | T | FR-HA-02 |
+| SRS-HL-003 | Metadata tags shall include: test technique(s), flight phase(s), envelope region(s), aircraft category(ies) and systems involved. A library hazard matches a test point when the point's test technique is among the hazard's techniques, or when the hazard is tagged "all techniques" and its envelope region matches the point or it has no region. Regions: low speed (below 1.3 × stall speed), high speed (above 0.9 × Vmo or Mmo), high altitude (above 0.8 × maximum altitude). When a region cannot be determined for a point, its hazards shall be suggested and marked "region unknown". | T | FR-HA-02 |
 | SRS-HL-004 | Editing a library hazard shall increase its version number. Copies already in FTHAs shall not change. | T | FR-HA-05 |
 | SRS-HL-005 | The system shall allow the user to add, edit and retire library hazards. Retired hazards shall not be suggested but shall stay stored. | T | FR-HA-02 |
 | SRS-HL-006 | The system shall ship with a starter library covering at least: stall, level acceleration, climb/sawtooth climb, takeoff/landing performance, level flight performance and systems check. | I | FR-DAT-01 |
@@ -142,7 +142,7 @@ One person uses the app and acts in these roles. Each record stores the name typ
 
 | ID | Requirement | Verif. | PRD |
 |---|---|---|---|
-| SRS-CARD-001 | The system shall allow the user to create a test card from a test point, with the point's conditions, data requirements and linked FTR ID(s) pre-filled. | T | FR-CARD-01 |
+| SRS-CARD-001 | The system shall allow the user to create a test card from a test point, with the point's conditions, data requirements and linked FTR ID(s) pre-filled. A test point shall have at most one card, which is used again when the point is repeated. | T | FR-CARD-01 |
 | SRS-CARD-002 | Each card shall have: card number (`TC-<NNN>`), program, test point ID, linked FTR ID(s), test technique, target conditions with tolerances, procedure steps, data to record, limits, abort criteria, FTHA ID, revision and risk level. | T | FR-CARD-01 |
 | SRS-CARD-003 | Cards shall be sized for a kneeboard (half letter / A5 portrait), with one test point per card. | I | FR-CARD-01 |
 | SRS-CARD-004 | Card text shall be readable printed in black and white; risk level shall be shown as text, not by colour alone. | I | NFR-04 |
@@ -153,11 +153,11 @@ One person uses the app and acts in these roles. Each record stores the name typ
 | ID | Requirement | Verif. | PRD |
 |---|---|---|---|
 | SRS-SEQ-001 | The system shall allow the user to create planned flights with: flight number, planned date, aircraft configuration and crew (pilot, co-pilot, FTE). Each planned flight shall have one test sequence. **[ASSUMPTION]** | T | FR-SEQ-01 |
-| SRS-SEQ-002 | The system shall allow one or more test cards to be added to a test sequence and ordered within it. Adding a card shall set its test point to Scheduled. | T | FR-SEQ-01 |
+| SRS-SEQ-002 | The system shall allow one or more test cards to be added to a test sequence and ordered within it. Adding a card shall set its test point to Scheduled. A card can be in a sequence only once, so each required good run is a flight of its own. | T | FR-SEQ-01 |
 | SRS-SEQ-003 | **Safety gate:** the system shall refuse to add a test card to a sequence unless its test point is covered by an Approved FTHA, and shall tell the user which FTHA is missing or not approved. | T | FR-HA-06 |
 | SRS-SEQ-004 | The system shall allow the user to define prerequisites between test points (point B requires point A to be Cleared). | T | FR-SEQ-02 |
 | SRS-SEQ-005 | The system shall warn when a card is placed in a sequence and its point's prerequisite is neither Cleared nor placed earlier in the same sequence. | T | FR-SEQ-02 |
-| SRS-SEQ-006 | The system shall warn when, within a sequence, a card with a higher FTHA risk level is ordered before a card with a lower risk level (build-up check). The user may proceed after acknowledging the warning; the acknowledgement shall be recorded. | T | FR-SEQ-02 |
+| SRS-SEQ-006 | The system shall warn when, within a sequence, a card with a higher FTHA risk level is ordered before a card with a lower risk level (build-up check). The user shall acknowledge the warning before the sequence PDF can be generated; the acknowledgement shall be recorded, and is needed again when the order or a risk level changes. | T | FR-SEQ-02 |
 | SRS-SEQ-007 | The system shall warn when the FTHA covering a card in the sequence is High risk. | T | FR-SEQ-02 |
 | SRS-SEQ-008 | The system shall generate one PDF per test sequence, containing a sequence summary page followed by every test card in the sequence, in sequence order. Each card page shall show the flight number and its position (e.g. "Card 2 of 5"). | T | FR-SEQ-03 |
 | SRS-SEQ-009 | The system shall refuse to generate the sequence PDF if any card's test point is no longer covered by an Approved FTHA. | T | FR-HA-06 |
@@ -167,11 +167,11 @@ One person uses the app and acts in these roles. Each record stores the name typ
 
 | ID | Requirement | Verif. | PRD |
 |---|---|---|---|
-| SRS-LOG-001 | The system shall allow the user to record, per flight: actual date, crew, configuration, takeoff weight, fuel at takeoff, takeoff time and landing time (UTC). | T | FR-LOG-01 |
+| SRS-LOG-001 | The system shall allow the user to record, per flight: crew, configuration, takeoff weight, fuel at takeoff, and takeoff and landing date and time (UTC). | T | FR-LOG-01 |
 | SRS-LOG-002 | The system shall allow the user to record, per test card in the sequence: time on condition start and end (UTC), result (Good / Repeat / Abort / No-test), pilot comments, FTE comments, and anomalies. | T | FR-LOG-01 |
 | SRS-LOG-003 | Recording a result shall update the point's status: Good → Flown, then after FTE confirmation Cleared, or Ready while more good runs are required (SRS-TP-005); Repeat, Abort or No-test → back to Ready, so its card can be put into a later sequence. | T | FR-LOG-02 |
 | SRS-LOG-004 | The system shall allow free-text log entries with a timestamp, for events not tied to a test point. | T | FR-LOG-01 |
-| SRS-LOG-005 | The system shall mark a flight as Closed when the FTE confirms the log; a closed log shall be read-only except for added notes. | T | FR-LOG-01 |
+| SRS-LOG-005 | The system shall mark a flight as Closed when the FTE confirms the log. This requires takeoff and landing times and a result for every card. A closed log shall be read-only except for added notes and the debrief summary. | T | FR-LOG-01 |
 | SRS-LOG-006 | The system shall check that time on condition lies between takeoff and landing times and warn otherwise. | T | FR-LOG-01 |
 
 ### 3.9 Post-flight report (RPT)
@@ -180,7 +180,7 @@ One person uses the app and acts in these roles. Each record stores the name typ
 |---|---|---|---|
 | SRS-RPT-001 | The system shall generate a post-flight report PDF from a closed flight log. | D | FR-RPT-01 |
 | SRS-RPT-002 | The report shall include: flight details, crew, configuration, summary counts (points planned, flown, good, repeat, aborted, no-test), a table of points and results, anomalies, points to repeat, requirements whose status changed, and an FTE debrief summary field. | I | FR-RPT-01 |
-| SRS-RPT-003 | The FTE shall be able to write the debrief summary text before generating the report. | T | FR-RPT-01 |
+| SRS-RPT-003 | The FTE shall be able to write the debrief summary text before generating the report, also after the flight is closed. | T | FR-RPT-01 |
 
 ### 3.10 Traceability (TRC)
 
@@ -205,7 +205,7 @@ One person uses the app and acts in these roles. Each record stores the name typ
 | SRS-DATA-001 | All records shall store created-by, created-at, updated-by and updated-at. | T |
 | SRS-DATA-002 | Every status change shall be written to an audit log with: record, old status, new status, user name, timestamp and optional comment. | T |
 | SRS-DATA-003 | Timestamps shall be stored in UTC and displayed in UTC, labelled "Z". | T |
-| SRS-DATA-004 | Physical values shall be stored in SI units internally and converted for display. | T |
+| SRS-DATA-004 | Physical values shall be stored in SI units internally and converted for display, except speeds, which are stored as KCAS or Mach. | T |
 | SRS-DATA-005 | The system shall never delete an FTHA, approval, flight log or audit record. Other records may be deleted only while they have no dependent records. | T |
 | SRS-DATA-006 | The system shall allow the user to back up the program database to a single file. | D |
 
@@ -241,3 +241,4 @@ The RTM (`docs/RTM.md`, created during development) shall map each SRS requireme
 | 1.0 | 2026-12-23 | Approved. Sections 3.6 and 3.7 swapped: cards come before the sequence. SRS-CARD-001, -002 and -005 and SRS-SEQ-001 to -007 reworded; SRS-SEQ-008 to -010 added for the sequence PDF. SRS-TP-005 clarified |
 | 1.1 | 2026-12-24 | Approved. SRS-FTR-001: test conditions are optional. SRS-FTR-008: only specified conditions are checked. SRS-PRG-006 added: program overview |
 | 1.2 | 2026-12-24 | Approved. Test points: SRS-TP-001, -002, -005, -007, -008 and -009 reworded, SRS-TP-010 and -011 added. SRS-FTR-006, SRS-HL-006 and SRS-LOG-003 aligned |
+| 1.3 | 2026-12-24 | Draft. Hazard analysis: SRS-PRG-002 and -003, SRS-TP-010, SRS-HA-001, -003 and -007 to -011, and SRS-HL-003 reworded. Cards to report: SRS-CARD-001, SRS-SEQ-002 and -006, SRS-LOG-001 and -005, SRS-RPT-003 and SRS-DATA-004 reworded |

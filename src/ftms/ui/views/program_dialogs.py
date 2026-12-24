@@ -125,6 +125,7 @@ def limit_labels(units: UnitSystem) -> list[tuple[str, str, Quantity | None]]:
         ("cg_aft_pct_mac", "Aft CG limit (% MAC)", None),
         ("nz_min", "Minimum load factor (g)", None),
         ("nz_max", "Maximum load factor (g)", None),
+        ("stall_speed_kcas", "Stall speed (KCAS), for hazard suggestions", None),
     ]
 
 

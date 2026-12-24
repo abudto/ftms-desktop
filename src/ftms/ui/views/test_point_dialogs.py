@@ -313,6 +313,46 @@ class GridDialog(_PointForm):
         self.scroll_area.ensureWidgetVisible(self.preview)
 
 
+class PrerequisitesDialog(FormDialog):
+    """The points that must be Cleared before this one is flown (SRS-SEQ-004)."""
+
+    def __init__(
+        self,
+        context: AppContext,
+        actor: Actor,
+        program: Program,
+        point: Point,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(f"Prerequisites of {point.number}", "Save", parent)
+        self._context, self._actor, self._point = context, actor, point
+        required = {item.id for item in context.flights.prerequisites(point.id)}
+        self.points = QListWidget()
+        self.points.setMinimumHeight(240)
+        for item in context.points.find(program.id):
+            if item.id == point.id:
+                continue
+            entry = QListWidgetItem(f"{item.number}: {item.content.title} ({item.status})")
+            entry.setData(Qt.ItemDataRole.UserRole, item.id)
+            entry.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+            checked = item.id in required
+            entry.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+            self.points.addItem(entry)
+        self.form.addRow(QLabel("Tick the points that must be cleared first."))
+        self.form.addRow(self.points)
+
+    def save(self) -> bool:
+        entries = [self.points.item(row) for row in range(self.points.count())]
+        ids = [
+            entry.data(Qt.ItemDataRole.UserRole)
+            for entry in entries
+            if entry.checkState() is Qt.CheckState.Checked
+        ]
+        self._context.flights.set_prerequisites(self._point.id, ids, self._actor)
+        self._context.refresh()
+        return True
+
+
 def _label_choice(
     options: type[WeightLabel] | type[CgLabel], selected: WeightLabel | CgLabel | None
 ) -> QComboBox:

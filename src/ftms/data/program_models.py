@@ -1,8 +1,16 @@
 """Tables of the program database, ftms.db (SDD section 8.1)."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
-from sqlalchemy import DateTime, Dialect, ForeignKey, MetaData, TypeDecorator, UniqueConstraint
+from sqlalchemy import (
+    DateTime,
+    Dialect,
+    ForeignKey,
+    ForeignKeyConstraint,
+    MetaData,
+    TypeDecorator,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -79,6 +87,7 @@ class ProgramLimitsRow(Stamped, Base):
     cg_aft_pct_mac: Mapped[float | None]
     nz_min: Mapped[float | None]
     nz_max: Mapped[float | None]
+    stall_speed_kcas: Mapped[float | None]
 
 
 class RiskMatrixCellRow(Stamped, Base):
@@ -171,6 +180,178 @@ class CounterRow(Stamped, Base):
     program_id: Mapped[int] = mapped_column(ForeignKey("program.id"), primary_key=True)
     technique_code: Mapped[str] = mapped_column(primary_key=True)
     last_number: Mapped[int]
+
+
+class FthaRow(Stamped, Base):
+    """One revision of a hazard analysis. Rows are never deleted (SRS-DATA-005)."""
+
+    __tablename__ = "ftha"
+    __table_args__ = (UniqueConstraint("program_id", "tha_number", "revision"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    program_id: Mapped[int] = mapped_column(ForeignKey("program.id"))
+    tha_number: Mapped[int]
+    revision: Mapped[int]
+    is_current: Mapped[bool]
+    title: Mapped[str]
+    technique_code: Mapped[str]
+    raised_risk: Mapped[int | None]
+    status: Mapped[str]
+    author: Mapped[str]
+    approver: Mapped[str | None]
+    approved_at: Mapped[datetime | None]
+    rejection_reason: Mapped[str | None]
+
+    links: Mapped[list["FthaPointRow"]] = relationship(cascade="all, delete-orphan")
+    hazards: Mapped[list["FthaHazardRow"]] = relationship(
+        cascade="all, delete-orphan", order_by="FthaHazardRow.id"
+    )
+    contributors: Mapped[list["FthaContributorRow"]] = relationship()
+
+
+class FthaContributorRow(Stamped, Base):
+    """Someone who created, edited or submitted a revision, so cannot approve it."""
+
+    __tablename__ = "ftha_contributor"
+
+    ftha_id: Mapped[int] = mapped_column(ForeignKey("ftha.id"), primary_key=True)
+    name: Mapped[str] = mapped_column(primary_key=True)
+
+
+class FthaPointRow(Stamped, Base):
+    """A covered test point, with a copy of its conditions as they were submitted."""
+
+    __tablename__ = "ftha_test_point"
+
+    ftha_id: Mapped[int] = mapped_column(ForeignKey("ftha.id"), primary_key=True)
+    test_point_id: Mapped[int] = mapped_column(ForeignKey("test_point.id"), primary_key=True)
+    snapshot_json: Mapped[str | None]
+
+    point: Mapped[PointRow] = relationship()
+
+
+class FthaHazardRow(Stamped, Base):
+    __tablename__ = "ftha_hazard"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ftha_id: Mapped[int] = mapped_column(ForeignKey("ftha.id"))
+    description: Mapped[str]
+    causes: Mapped[str]
+    effects: Mapped[str]
+    mitigations: Mapped[str]
+    minimizing_procedures: Mapped[str]
+    emergency_procedures: Mapped[str]
+    severity_before: Mapped[int | None]
+    probability_before: Mapped[str | None]
+    risk_before: Mapped[int | None]
+    severity_after: Mapped[int | None]
+    probability_after: Mapped[str | None]
+    risk_after: Mapped[int | None]
+    library_hazard_id: Mapped[int | None]  # in the other database, so no foreign key
+    library_version: Mapped[int | None]
+
+
+class CardRow(Stamped, Base):
+    __tablename__ = "test_card"
+    __table_args__ = (UniqueConstraint("program_id", "card_number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    program_id: Mapped[int] = mapped_column(ForeignKey("program.id"))
+    card_number: Mapped[int]
+    test_point_id: Mapped[int] = mapped_column(ForeignKey("test_point.id"), unique=True)
+    tolerances: Mapped[str]
+    procedure_steps: Mapped[str]
+    data_to_record: Mapped[str]
+    limits: Mapped[str]
+    abort_criteria: Mapped[str]
+
+    point: Mapped[PointRow] = relationship()
+
+
+class PrerequisiteRow(Stamped, Base):
+    """A point that must be Cleared before another one is flown (SRS-SEQ-004)."""
+
+    __tablename__ = "test_point_prerequisite"
+
+    test_point_id: Mapped[int] = mapped_column(ForeignKey("test_point.id"), primary_key=True)
+    requires_test_point_id: Mapped[int] = mapped_column(
+        ForeignKey("test_point.id"), primary_key=True
+    )
+
+
+class FlightRow(Stamped, Base):
+    """A planned flight with its test sequence, and later its log."""
+
+    __tablename__ = "flight"
+    __table_args__ = (UniqueConstraint("program_id", "flight_number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    program_id: Mapped[int] = mapped_column(ForeignKey("program.id"))
+    flight_number: Mapped[str]
+    planned_date: Mapped[date]
+    configuration_id: Mapped[int | None] = mapped_column(ForeignKey("configuration.id"))
+    pilot: Mapped[str]
+    copilot: Mapped[str]
+    fte: Mapped[str]
+    status: Mapped[str]
+    buildup_ack: Mapped[str | None]  # the order and risks that were acknowledged
+    buildup_ack_by: Mapped[str | None]
+    takeoff_weight_kg: Mapped[float | None]
+    fuel_kg: Mapped[float | None]
+    takeoff_utc: Mapped[datetime | None]
+    landing_utc: Mapped[datetime | None]
+    debrief_summary: Mapped[str]
+
+    configuration: Mapped[ConfigurationRow | None] = relationship()
+    cards: Mapped[list["FlightCardRow"]] = relationship(
+        cascade="all, delete-orphan", order_by="FlightCardRow.sequence_order"
+    )
+    entries: Mapped[list["LogEntryRow"]] = relationship(order_by="LogEntryRow.id")
+
+
+class FlightCardRow(Stamped, Base):
+    """A card in a flight's sequence, with its result once the flight is logged."""
+
+    __tablename__ = "flight_test_card"
+
+    flight_id: Mapped[int] = mapped_column(ForeignKey("flight.id"), primary_key=True)
+    test_card_id: Mapped[int] = mapped_column(ForeignKey("test_card.id"), primary_key=True)
+    sequence_order: Mapped[int]
+
+    card: Mapped[CardRow] = relationship()
+    log: Mapped["PointLogRow | None"] = relationship(viewonly=True)
+
+
+class PointLogRow(Stamped, Base):
+    __tablename__ = "test_point_log"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["flight_id", "test_card_id"],
+            ["flight_test_card.flight_id", "flight_test_card.test_card_id"],
+            name="fk_test_point_log_flight_test_card",
+        ),
+        UniqueConstraint("flight_id", "test_card_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    flight_id: Mapped[int]
+    test_card_id: Mapped[int]
+    result: Mapped[str]
+    on_condition_start_utc: Mapped[datetime | None]
+    on_condition_end_utc: Mapped[datetime | None]
+    pilot_comments: Mapped[str]
+    fte_comments: Mapped[str]
+    anomalies: Mapped[str]
+    snapshot_json: Mapped[str]  # the card as it was flown
+
+
+class LogEntryRow(Stamped, Base):
+    __tablename__ = "flight_log_entry"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    flight_id: Mapped[int] = mapped_column(ForeignKey("flight.id"))
+    timestamp_utc: Mapped[datetime]
+    text: Mapped[str]
 
 
 class AuditRow(Base):

@@ -14,10 +14,11 @@ from ftms.data.program_models import (
 )
 from ftms.domain.errors import ArchivedProgramError, NotFoundError, ValidationError
 from ftms.domain.people import Actor
-from ftms.domain.risk import DEFAULT_RISK_MATRIX, Probability, RiskLevel, RiskMatrix, Severity
-from ftms.services import audit
+from ftms.domain.risk import DEFAULT_RISK_MATRIX, Probability, RiskMatrix, Severity
+from ftms.services import audit, coverage
 from ftms.services.inputs import ConfigurationInput, LimitsInput, ProgramInput
 from ftms.services.limits import read_limits
+from ftms.services.risk import read_risk_matrix, recalculate_open, risk_cells
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,12 @@ class ProgramService:
             if row is None:
                 raise NotFoundError("This configuration does not exist.")
             writable_program(session, row.program_id)
+            lock = coverage.configuration_lock(session, configuration_id)
+            if lock is not None:
+                raise ValidationError(
+                    f"{row.name} is used in {coverage.tha_number(lock)}, which is {lock.status}. "
+                    "Add a new configuration instead."
+                )
             if data.name != row.name:
                 _check_configuration_name(session, row.program_id, data.name)
             row.name, row.description = data.name, data.description
@@ -149,21 +156,20 @@ class ProgramService:
 
     def risk_matrix(self, program_id: int) -> RiskMatrix:
         with self._sessions() as session:
-            return {
-                (Severity(row.severity), Probability(row.probability)): RiskLevel(row.risk_level)
-                for row in _risk_cells(session, program_id)
-            }
+            return read_risk_matrix(session, program_id)
 
     def set_risk_matrix(self, program_id: int, matrix: RiskMatrix, actor: Actor) -> None:
         if matrix.keys() != DEFAULT_RISK_MATRIX.keys():
             raise ValidationError("The risk matrix needs a level in every cell.")
         with self._sessions.begin() as session:
             writable_program(session, program_id)
-            for row in _risk_cells(session, program_id):
+            for row in risk_cells(session, program_id):
                 level = int(matrix[Severity(row.severity), Probability(row.probability)])
                 if row.risk_level != level:
                     row.risk_level = level
                     audit.mark_updated(row, actor)
+            session.flush()
+            recalculate_open(session, program_id)
 
     def known_names(self) -> list[str]:
         """Names already used in this database, for the "acting as" list (SRS 2.2)."""
@@ -173,14 +179,6 @@ class ProgramService:
 
 def _program(row: ProgramRow) -> Program:
     return Program(row.id, ProgramInput.model_validate(row), row.archived)
-
-
-def _risk_cells(session: Session, program_id: int) -> list[RiskMatrixCellRow]:
-    return [
-        *session.scalars(
-            select(RiskMatrixCellRow).where(RiskMatrixCellRow.program_id == program_id)
-        )
-    ]
 
 
 def _check_program_name(session: Session, name: str) -> None:

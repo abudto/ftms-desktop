@@ -41,16 +41,18 @@ def test_foreign_keys_are_enforced(sessions, fte):
         session.add(row)
 
 
-def test_upgrade_keeps_requirements_saved_by_the_first_version(tmp_path, monkeypatch, fte):
+def test_upgrade_keeps_requirements_saved_by_the_first_version(tmp_path, monkeypatch):
     path = tmp_path / "ftms.db"
     upgrade = command.upgrade
     with monkeypatch.context() as patch:
         patch.setattr(session_module.command, "upgrade", lambda config, _: upgrade(config, "0001"))
         old = open_program_database(path)
-    details = ProgramInput(name="Demo", aircraft_type="DX-1", aircraft_serial="SN 001")
-    program_id = ProgramService(old).create(details, fte)
+    program_id = 1
     stamp = "'2026-12-24 12:00:00', 'Sam', '2026-12-24 12:00:00', 'Sam'"
     with old.begin() as session:
+        session.execute(
+            text(f"INSERT INTO program VALUES (1, 'Demo', 'X', '1', '', '', 'SI', 0, {stamp})")
+        )
         session.execute(text(f"INSERT INTO configuration VALUES (1, 1, 'Clean', '', {stamp})"))
         session.execute(
             text(

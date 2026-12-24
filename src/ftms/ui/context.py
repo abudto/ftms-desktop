@@ -15,6 +15,13 @@ class AppContext(QObject):
         self.programs = services.programs
         self.requirements = services.requirements
         self.points = services.points
+        self.hazards = services.hazards
+        self.cards = services.cards
+        self.flights = services.flights
+        self.logs = services.logs
+        self.traceability = services.traceability
+        self.backup = services.backup
+        self.services = services
         self.overview = services.overview
         self.library = services.library
         self.actor: Actor | None = None

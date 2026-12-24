@@ -2,7 +2,7 @@
 
 A desktop app that connects the documents of a flight test program, from the first requirement to the post-flight report.
 
-> **Status:** early development. The Overview, Program, Requirements and Test points screens work: programs, configurations, limits and risk matrix, requirements from submission to acceptance, and test points with an altitude–speed plot. The other screens are placeholders.
+> **Status:** early development. Every screen of the workflow works, from requirement to post-flight report. Use **Load sample program** on the Program screen to try it with synthetic data. Installers are not built yet.
 
 ## The workflow
 
@@ -21,6 +21,7 @@ The goal is to enter information once and generate the rest from it.
 | [PRD](docs/PRD.md) | What the product does and for whom |
 | [SRS](docs/SRS.md) | Numbered, testable requirements |
 | [SDD](docs/SDD.md) | Architecture, data model and design decisions |
+| [RTM](docs/RTM.md) | Which test checks which requirement |
 
 ## Run it
 
@@ -31,7 +32,7 @@ uv sync
 uv run ftms
 ```
 
-Run the tests with `uv run pytest`.
+Run the tests with `uv run pytest`. After changing the SRS or test names, update the RTM with `uv run python tools/rtm.py`.
 
 ## How it is built
 
