@@ -75,3 +75,20 @@ def test_analysis_from_draft_to_new_revision(
     assert view.table.rowCount() == 1
     view.show_old.setChecked(True)
     assert view.table.rowCount() == 2
+
+
+def test_SRS_HA_001_form_says_when_techniques_differ(view, context, points, program, accepted, fte):
+    content = PointInput(requirement_ids=(accepted,), technique_code="Dutch roll", title="Yaw")
+    points.create(program.id, [content], fte)
+    dialog = FthaDialog(context, fte, context.program, parent=view)
+    dialog.points.item(0).setCheckState(Qt.CheckState.Checked)
+    assert dialog.chosen.text() == "1 test points selected."
+    dialog.points.item(1).setCheckState(Qt.CheckState.Checked)
+    assert "techniques differ: Dutch roll, STALL" in dialog.chosen.text()
+    dialog.shown.setCurrentIndex(1)
+    assert not dialog.points.item(0).isHidden()
+    dialog.title.setText("Both")
+    dialog.accept()
+    [ftha] = context.hazards.find(program.id)
+    suggestions = SuggestionsDialog(context, fte, ftha, view)
+    assert "no hazards for: Dutch roll" in suggestions.gaps.text()

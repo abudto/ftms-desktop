@@ -17,6 +17,7 @@ from ftms.data.program_models import (
 )
 from ftms.domain.errors import NotFoundError, ValidationError
 from ftms.domain.people import Actor
+from ftms.domain.requirements import Discipline
 from ftms.domain.statuses import (
     REQUIREMENT_FLOW,
     RequirementStatus,
@@ -137,9 +138,13 @@ class RequirementService:
                         f"{number}."
                     )
                 _check_short_name(session, program_id, item)
-                self._points.check_techniques(item.points)
                 ids.append(_add(session, program_id, item.content, actor, item))
             return ids
+
+    def disciplines(self) -> list[str]:
+        """The disciplines to offer: the starting ones, and those used before (SRS-FTR-001)."""
+        with self._sessions() as session:
+            return _disciplines(session)
 
     def imported(self, program_id: int) -> dict[tuple[str, str], str]:
         """The requirement number for each document and ID that was imported."""
@@ -242,6 +247,20 @@ def group_by_document(requirements: Iterable[Requirement]) -> list[RequirementGr
     return [RequirementGroup(tests[0].document, tuple(tests)) for tests in groups.values()]
 
 
+def _disciplines(session: Session) -> list[str]:
+    names = {item.casefold(): item.value for item in Discipline}
+    for used in session.scalars(select(RequirementRow.discipline).distinct()):
+        names.setdefault(used.casefold(), used)
+    return sorted(names.values(), key=str.casefold)
+
+
+def _with_known_discipline(session: Session, content: RequirementInput) -> RequirementInput:
+    """Use the spelling that is already in the list."""
+    typed = " ".join(content.discipline.split())
+    known = {name.casefold(): name for name in _disciplines(session)}
+    return content.model_copy(update={"discipline": known.get(typed.casefold(), typed)})
+
+
 def _add(
     session: Session,
     program_id: int,
@@ -250,6 +269,7 @@ def _add(
     source: ImportedRequirement | None = None,
 ) -> int:
     check_configuration(session, program_id, content.configuration_id)
+    content = _with_known_discipline(session, content)
     row = RequirementRow(
         id=_next_id(session),
         program_id=program_id,
@@ -291,6 +311,7 @@ def _next_number(session: Session, program_id: int) -> int:
 def _write_content(session: Session, row: RequirementRow, content: RequirementInput) -> list[str]:
     """Write the new content, and return the titles of the fields that changed."""
     check_configuration(session, row.program_id, content.configuration_id)
+    content = _with_known_discipline(session, content)
     old = RequirementInput.model_validate(row)
     changed = [name for name in RequirementInput.model_fields if _differs(old, content, name)]
     for name in changed:

@@ -5,17 +5,20 @@ import pytest
 from ftms.documents.csv_export import write_table_csv
 from ftms.documents.requirement_reader import read_requirements
 from ftms.domain.errors import ValidationError
-from ftms.domain.requirements import Discipline, Priority
+from ftms.domain.requirements import Priority
 from ftms.domain.statuses import RequirementStatus
 from ftms.domain.units import UnitSystem
+from ftms.services.conditions import condition_group
 from ftms.services.inputs import RequirementInput
 from ftms.services.numbers import short_name
 from ftms.services.requirement_import import (
+    ListKind,
     guess_discipline,
     guess_technique,
     imported_requirement,
     number_tests,
     propose_points,
+    value_lists,
 )
 from ftms.services.requirements import group_by_document
 from ftms.services.test_matrix import build_matrix
@@ -34,7 +37,7 @@ def items(document):
             source,
             "FTR-DEMO",
             code,
-            Discipline.PERFORMANCE,
+            "Performance",
             Priority.HIGH,
             "Flight Performance",
         )
@@ -107,8 +110,64 @@ def test_technique_is_suggested_from_the_title(title, code, library):
 
 
 def test_discipline_is_suggested_from_the_team():
-    assert guess_discipline("Flight Performance & Aerodynamics") is Discipline.PERFORMANCE
-    assert guess_discipline("Team 5") is None
+    known = ["Aerodynamics", "Flight characteristics", "Performance"]
+    assert guess_discipline("Flight Performance & Aerodynamics", known) == "Performance"
+    assert guess_discipline("Flight Characteristics & Control", known) == "Flight characteristics"
+    assert guess_discipline("Team 5", known) == ""
+
+
+@pytest.mark.parametrize(
+    ("heading", "text", "found"),
+    [
+        ("Power & Entry", "MCT; 14,000 ft (VMO) & 26,000 ft (MMO)", [14000, 26000]),
+        ("Speed Sweep", "10,000 & 25,000 ft; up to VMO", [10000, 25000]),
+        ("Ambient", "8,000 ft; verify control", [8000]),
+        ("Ambient", "8,000–10,000 ft; slow", [None]),  # a range is not a list
+        ("Braking", "50 ft; idle", [None]),  # no altitude heading, and too low to be one
+        ("Altitude", "500 & 900 ft", [500, 900]),
+        ("Altitude", "200 & 400 ft AGL", [None]),
+    ],
+)
+def test_SRS_FTR_011_altitudes_are_found_under_any_heading(document, heading, text, found):
+    assert feet(proposals(document, **{heading: text})) == found
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("1.3 VS1, VA, 0.85 VMO", ("1.3 VS1", "VA", "0.85 VMO")),
+        ("1.2 VS1(TO) & V2", ("1.2 VS1(TO)", "V2")),
+        ("Cruise Power; Trim at VH & LRC", ("VH", "LRC")),
+        ("28,000 ft; VH and LRC (15° bank release)", ("VH", "LRC")),
+        ("1.2 VS, VY, VMO/MMO", ("1.2 VS", "VY", "VMO/MMO")),
+        ("1.1 VS to VFE / VLE", None),
+        ("75% MCP & MCL; Trim at VY", None),
+    ],
+)
+def test_SRS_FTR_011_named_speeds_are_a_list(document, text, found):
+    source = replace(document.requirements[0], conditions=({"ID": "X", "Speed": text},))
+    assert value_lists(source).get((0, ListKind.SPEED)) == found
+
+
+def test_SRS_FTR_011_a_list_can_stay_together(document):
+    row = {
+        "ID": "X",
+        "Mode": "Dutch roll",
+        "Weight": "MTOW & Light",
+        "Altitude": "5,000 & 9,000 ft",
+    }
+    source = replace(document.requirements[0], conditions=(row, row))
+    assert len(propose_points(source, "")) == 8
+    points = propose_points(source, "", {(0, ListKind.ALTITUDE)})
+    assert len(points) == 2 + 4  # only the first row changes
+    assert feet(points)[:2] == [None, None]
+    assert points[0].title == "Dutch roll, MTOW"
+    assert "Altitude: 5,000 & 9,000 ft" in points[0].test_conditions
+
+
+def test_a_test_is_named_after_its_high_speed_column(document):
+    [point] = proposals(document, **{"High-Speed Test": "Upset Recovery (VDF/MDF)"})
+    assert point.title == "Upset Recovery (VDF/MDF)"
 
 
 def test_SRS_FTR_010_imported_requirements_are_submitted_once(
@@ -126,17 +185,21 @@ def test_SRS_FTR_010_imported_requirements_are_submitted_once(
 
 
 def test_SRS_FTR_010_import_is_all_or_none(requirements, program, items, engineer):
-    wrong = replace(
-        items[1],
-        points=tuple(p.model_copy(update={"technique_code": "SPIN"}) for p in items[1].points),
-    )
-    with pytest.raises(ValidationError, match="technique"):
-        requirements.submit_imported(program.id, [items[0], wrong], engineer)
     with pytest.raises(ValidationError, match="already in this program"):
         requirements.submit_imported(program.id, [items[0], items[0]], engineer)
     with pytest.raises(ValidationError, match="at least one"):
         requirements.submit_imported(program.id, [], engineer)
     assert requirements.find(program.id) == []
+
+
+def test_SRS_TP_004_import_works_without_a_technique(
+    requirements, points, program, items, engineer, fte
+):
+    blank = tuple(p.model_copy(update={"technique_code": ""}) for p in items[1].points)
+    [climb] = requirements.submit_imported(program.id, [replace(items[1], points=blank)], engineer)
+    requirements.start_review(climb, fte)
+    requirements.accept(climb, fte)
+    assert {point.content.technique_code for point in points.find(program.id)} == {""}
 
 
 @pytest.fixture
@@ -259,12 +322,61 @@ def test_SRS_TP_012_matrix_of_one_requirement_has_a_column_per_condition(created
     assert len(path.read_text(encoding="utf-8").splitlines()) == 7
 
 
-def test_SRS_TP_012_matrix_of_all_requirements_joins_the_conditions(created, new_point, points):
+def test_SRS_TP_012_several_tests_share_the_condition_columns(created, new_point, points):
     typed = points.get(new_point(alt_m=3048))
     matrix = build_matrix([*created, typed], UnitSystem.IMPERIAL, one_requirement=False)
-    assert matrix.columns[-2:] == ("Conditions from the requirement", "Status")
-    assert "Power: MCL; " in matrix.rows[0][-2]
-    assert (matrix.rows[-1][4], matrix.rows[-1][-2]) == ("10,000 ft", "")
+    shared = ("This point", "Test type", "Power and engines", "Altitude and speed", "Status")
+    assert matrix.columns[-5:] == shared
+    first, last = (dict(zip(matrix.columns, matrix.rows[row], strict=True)) for row in (0, -1))
+    assert first["Power and engines"] == "MCL"  # the text of one heading, unchanged
+    assert (last["Altitude"], last["Power and engines"]) == ("10,000 ft", "")
+
+
+@pytest.fixture
+def shared_cells(new_point, points):
+    """The shared columns of one point that has the given conditions."""
+
+    def cells(*lines):
+        point = points.get(new_point(test_conditions="\n".join(lines)))
+        matrix = build_matrix([point], UnitSystem.IMPERIAL, one_requirement=False)
+        return dict(zip(matrix.columns, matrix.rows[0], strict=True))
+
+    return cells
+
+
+def test_SRS_TP_012_headings_that_share_a_cell_are_named(shared_cells):
+    cells = shared_cells("Gross Weight: MTOW (100%)", "CG Position: Fwd Limit")
+    assert cells["Weight and CG"] == "Gross Weight: MTOW (100%); CG Position: Fwd Limit"
+
+
+def test_SRS_TP_012_unknown_headings_are_kept_in_other(shared_cells):
+    cells = shared_cells("Runway: Dry", "Flap/Gear: TO / Up", "Smooth air")
+    assert cells["Other"] == "Runway: Dry; Smooth air"
+    assert cells["Configuration"] == "TO / Up"
+
+
+@pytest.mark.parametrize(
+    ("heading", "column"),
+    [
+        ("Dynamic Mode", "Test type"),
+        ("High-Speed Test", "Test type"),
+        ("Maneuver / Transition", "Test type"),
+        ("AFCS / Yaw Damper", "Configuration"),
+        ("Power & Trim Speed (VTRIM)", "Power and engines"),
+        ("Power / Speed Points", "Altitude and speed"),
+        ("Ambient & Entry Technique", "Altitude and speed"),
+        ("W/δ (Weight / Pressure Ratio)", "Weight and CG"),
+        ("Deceleration Configuration", "Other"),
+        ("Sideslip Range", "Other"),
+    ],
+)
+def test_SRS_TP_012_column_follows_the_words_of_the_heading(heading, column):
+    assert condition_group(heading) == column
+
+
+def test_SRS_TP_012_repeated_heading_keeps_every_text(shared_cells):
+    cells = shared_cells("This point: 5,000 ft", "This point: VY")
+    assert cells["This point"] == "5,000 ft; VY"
 
 
 @pytest.mark.parametrize(

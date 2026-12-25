@@ -4,6 +4,8 @@ from enum import StrEnum
 
 
 class Discipline(StrEnum):
+    """The disciplines the app starts with. A requirement can name any other one."""
+
     AERODYNAMICS = "Aerodynamics"
     PERFORMANCE = "Performance"
     STRUCTURES = "Structures"

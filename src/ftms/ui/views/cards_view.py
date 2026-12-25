@@ -114,7 +114,7 @@ class CardsView(QWidget):
             ("Program", program.details.name),
             ("Test point", card.point.number),
             ("Requirements", ", ".join(card.point.requirement_numbers)),
-            ("Technique", card.point.content.technique_code),
+            ("Technique", card.point.content.technique_code or NOT_SPECIFIED),
             ("Hazard analysis", card.ftha_text),
             *condition_rows(card.point, program.details.unit_system),
             ("Tolerances", content.tolerances or NOT_SPECIFIED),

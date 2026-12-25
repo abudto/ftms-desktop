@@ -46,9 +46,18 @@ def test_SRS_HL_002_new_hazard_gets_the_next_id(library, content, fte):
     assert content_of(added) == content
 
 
-def test_SRS_HL_003_technique_comes_from_the_list(library, content, fte):
-    with pytest.raises(ValidationError, match="from the list"):
-        library.add(content.model_copy(update={"techniques": ("SPIN",)}), fte)
+def test_SRS_HL_003_own_technique_matches_its_points(
+    library, hazards, program, new_point, content, fte
+):
+    named = content.model_copy(update={"techniques": ("Dutch roll", "climb", "Climb")})
+    hazard = library.add(named, fte)
+    assert library.hazards()[-1].techniques == ("CLIMB", "Dutch roll")
+    assert "Dutch roll" in {item.code for item in library.techniques()}
+
+    point = new_point(technique_code="dutch roll")
+    ftha = hazards.create(program.id, FthaInput(title="x", point_ids=(point,)), fte)
+    first = hazards.suggestions(ftha)[0]
+    assert (first.hazard.id, first.reasons) == (hazard, ("Technique: Dutch roll",))
 
 
 def test_SRS_HL_004_edit_makes_a_new_version_and_leaves_copies(

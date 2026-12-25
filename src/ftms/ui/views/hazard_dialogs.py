@@ -41,17 +41,16 @@ class FthaDialog(FormDialog):
         super().__init__(title, "Save", parent)
         self._context, self._actor, self._program, self._ftha = context, actor, program, ftha
         self.title = QLineEdit(ftha.title if ftha else "")
-        self.technique = QComboBox()
         self._points = context.hazards.available_points(program.id, ftha.id if ftha else None)
-        codes = {point.content.technique_code for point in self._points}
-        for technique in context.library.techniques():
-            if technique.code in codes or (ftha and technique.code == ftha.technique_code):
-                self.technique.addItem(f"{technique.name} ({technique.code})", technique.code)
-        if ftha:
-            self.technique.setCurrentIndex(self.technique.findData(ftha.technique_code))
-            self.technique.setEnabled(False)
+        self.shown = QComboBox()
+        self.shown.addItem("All requirements", None)
+        for number in dict.fromkeys(n for point in self._points for n in point.requirement_numbers):
+            self.shown.addItem(number, number)
         self.points = QListWidget()
-        self.points.setFixedHeight(180)
+        self.points.setMinimumHeight(220)
+        self.chosen = QLabel()
+        self.chosen.setWordWrap(True)
+        self.chosen.setTextFormat(Qt.TextFormat.PlainText)
         self.raised = QComboBox()
         self.raised.addItem("Highest risk of the hazards", None)
         for level in RiskLevel:
@@ -59,27 +58,49 @@ class FthaDialog(FormDialog):
         if ftha and ftha.raised_risk:
             self.raised.setCurrentIndex(self.raised.findData(ftha.raised_risk))
         self.form.addRow("Title", self.title)
-        self.form.addRow("Technique", self.technique)
+        self.form.addRow("Show points of", self.shown)
         self.form.addRow("Test points", self.points)
+        self.form.addRow("", self.chosen)
         self.form.addRow("Overall risk", self.raised)
-        self.technique.currentIndexChanged.connect(self._list_points)
         self._list_points()
+        self._show_chosen()
+        self.shown.currentIndexChanged.connect(self._filter)
+        self.points.itemChanged.connect(self._show_chosen)
         if not self._points:
             self.show_message("There are no planned test points without a hazard analysis.")
-        self.resize(560, 440)
+        self.resize(680, 520)
 
     def _list_points(self) -> None:
         covered = {point.id for point in self._ftha.points} if self._ftha else set()
-        self.points.clear()
         for point in self._points:
-            if point.content.technique_code != self.technique.currentData():
-                continue
-            entry = QListWidgetItem(f"{point.number}: {point.content.title}")
+            technique = point.content.technique_code
+            text = f"{point.number}: {point.content.title}"
+            entry = QListWidgetItem(f"{text} [{technique}]" if technique else text)
             entry.setData(Qt.ItemDataRole.UserRole, point.id)
             entry.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
             checked = point.id in covered
             entry.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
             self.points.addItem(entry)
+
+    def _filter(self) -> None:
+        """Hide the points of other requirements. A ticked point stays ticked."""
+        wanted = self.shown.currentData()
+        for row, point in enumerate(self._points):
+            hidden = wanted is not None and wanted not in point.requirement_numbers
+            self.points.item(row).setHidden(hidden)
+
+    def _show_chosen(self) -> None:
+        chosen = [
+            point
+            for row, point in enumerate(self._points)
+            if self.points.item(row).checkState() is Qt.CheckState.Checked
+        ]
+        techniques = sorted({point.content.technique_code for point in chosen})
+        text = f"{len(chosen)} test points selected."
+        if len(techniques) > 1:
+            names = ", ".join(name or "none" for name in techniques)
+            text += f" Their techniques differ: {names}. Check that one analysis fits them all."
+        self.chosen.setText(text)
 
     def save(self) -> bool:
         entries = [self.points.item(row) for row in range(self.points.count())]
@@ -195,6 +216,10 @@ class SuggestionsDialog(FormDialog):
         disclaimer = QLabel(DISCLAIMER)
         disclaimer.setObjectName("notice")
         disclaimer.setWordWrap(True)
+        self.gaps = QLabel("\n".join(context.hazards.suggestion_gaps(ftha.id)))
+        self.gaps.setWordWrap(True)
+        self.gaps.setTextFormat(Qt.TextFormat.PlainText)
+        self.gaps.setStyleSheet("font-weight: bold;")
         self.suggestions = context.hazards.suggestions(ftha.id)
         self.table = record_table(["Hazard", "Default risk rating", "Why suggested"], stretch=0)
         self.table.setMinimumHeight(330)
@@ -211,6 +236,8 @@ class SuggestionsDialog(FormDialog):
             self.table.setItem(row, 1, QTableWidgetItem(rating))
             self.table.setItem(row, 2, QTableWidgetItem("; ".join(item.reasons)))
         self.form.addRow(disclaimer)
+        if self.gaps.text():
+            self.form.addRow(self.gaps)
         self.form.addRow(self.table)
         self.resize(860, 500)
 

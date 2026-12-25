@@ -1,5 +1,7 @@
 """The target conditions of a test point as text, for screens and documents."""
 
+import re
+
 from ftms.domain.units import Quantity, UnitSystem, format_quantity
 from ftms.services.inputs import PointContent
 from ftms.services.limits import format_speed
@@ -7,6 +9,30 @@ from ftms.services.test_points import Point
 
 NOT_SPECIFIED = "Not specified"
 THIS_POINT = "This point"  # says which value of a list a point is for
+
+TEST_TYPE = "Test type"
+CONFIGURATION = "Configuration"
+WEIGHT_AND_CG = "Weight and CG"
+POWER = "Power and engines"
+ALTITUDE_AND_SPEED = "Altitude and speed"
+OTHER = "Other"
+GROUPS = (THIS_POINT, TEST_TYPE, CONFIGURATION, WEIGHT_AND_CG, POWER, ALTITUDE_AND_SPEED, OTHER)
+# The first rule that fits a heading decides (SDD 7.7).
+_GROUP_RULES = tuple(
+    (re.compile(pattern), group)
+    for pattern, group in (
+        (r"weight|\bcg\b|w/δ", WEIGHT_AND_CG),
+        (r"(?<!deceleration )configuration|flap|\bgear\b|afcs|autopilot|damper", CONFIGURATION),
+        (r"altitude|speed points", ALTITUDE_AND_SPEED),
+        (r"power|engine|propeller|thrust|torque", POWER),
+        (r"speed|\bmach\b|ambient", ALTITUDE_AND_SPEED),
+        (
+            r"\b(?:test|type|objective|method|segment|mode|regime|man(?:eu|oeu)v(?:er|re)|"
+            r"envelope point)\b",
+            TEST_TYPE,
+        ),
+    )
+)
 
 
 def altitude_text(point: Point, units: UnitSystem) -> str | None:
@@ -37,6 +63,14 @@ def proposal_text(point: PointContent, units: UnitSystem) -> str:
     if not parts and point.alt_m is not None:
         parts = [format_quantity(point.alt_m, Quantity.ALTITUDE, units)]
     return ", ".join(parts)
+
+
+def condition_group(heading: str) -> str:
+    """The shared column for a condition heading, from the words in it."""
+    if heading == THIS_POINT:
+        return THIS_POINT
+    text = re.sub(r"high.speed", "", " ".join(heading.lower().split()))
+    return next((group for pattern, group in _GROUP_RULES if pattern.search(text)), OTHER)
 
 
 def text_conditions(text: str) -> list[tuple[str, str]]:

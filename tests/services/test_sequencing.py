@@ -80,6 +80,18 @@ def test_SRS_SEQ_003_gate_blocks_unapproved_ftha(
     assert flights.get(flight).items == ()
 
 
+def test_SRS_SEQ_003_gate_holds_without_a_technique(
+    flights, cards, new_flight, new_point, approve, fte
+):
+    point = new_point(technique_code="")
+    card, flight = cards.create(point, CARD, fte), new_flight()
+    with pytest.raises(SafetyGateError, match="not covered"):
+        flights.add_card(flight, card, fte)
+    approve(point)
+    flights.add_card(flight, card, fte)
+    assert numbers(flights.get(flight)) == ["TC-001"]
+
+
 def test_SRS_SEQ_009_document_is_refused_after_a_revision(
     flights, hazards, points, cards, new_flight, new_card, approver, fte
 ):

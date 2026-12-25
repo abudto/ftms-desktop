@@ -3,7 +3,7 @@
 from PySide6.QtWidgets import QLabel, QLineEdit, QWidget
 
 from ftms.domain.people import Actor
-from ftms.domain.requirements import Discipline, Priority, SpeedType
+from ftms.domain.requirements import Priority, SpeedType
 from ftms.domain.statuses import RequirementStatus
 from ftms.domain.units import Quantity, unit_label
 from ftms.services.inputs import RequirementInput, build
@@ -17,6 +17,7 @@ from ftms.ui.widgets.forms import (
     configuration_choice,
     row_of,
     text_area,
+    typed_choice,
 )
 
 
@@ -43,7 +44,9 @@ class RequirementDialog(FormDialog):
         altitude, weight = Quantity.ALTITUDE, Quantity.WEIGHT
 
         self.title = QLineEdit(old.title if old else "")
-        self.discipline = choice(Discipline, old.discipline if old else None)
+        self.discipline = typed_choice(
+            context.requirements.disciplines(), old.discipline if old else "", "Choose or type"
+        )
         self.requester = QLineEdit(old.requester if old else actor.name)
         self.priority = choice(Priority, old.priority if old else None)
         self.objective = text_area(old.objective if old else "")
@@ -98,7 +101,7 @@ class RequirementDialog(FormDialog):
         content = build(
             RequirementInput,
             title=self.title.text(),
-            discipline=self.discipline.currentData(),
+            discipline=self.discipline.currentText(),
             requester=self.requester.text(),
             objective=self.objective.toPlainText(),
             parameters=self.parameters.toPlainText(),

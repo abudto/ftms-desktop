@@ -1,29 +1,33 @@
 """Preview of requirements read from a PDF, before anything is saved (SRS-FTR-009)."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit, QTableWidgetItem, QWidget
+from PySide6.QtWidgets import QComboBox, QHeaderView, QLabel, QLineEdit, QTableWidgetItem, QWidget
 
 from ftms.domain.people import Actor
-from ftms.domain.requirements import Discipline, Priority
+from ftms.domain.requirements import Priority
 from ftms.domain.units import Quantity, format_quantity
 from ftms.services.conditions import proposal_text
 from ftms.services.numbers import imported_number, short_name
 from ftms.services.programs import Program
 from ftms.services.requirement_import import (
+    ListKey,
+    ListKind,
     SourceDocument,
     guess_discipline,
     guess_technique,
     imported_requirement,
     number_tests,
     propose_points,
+    value_lists,
 )
 from ftms.ui.context import AppContext
-from ftms.ui.widgets.forms import FormDialog, choice
+from ftms.ui.widgets.forms import FormDialog, choice, technique_choice, typed_choice
 from ftms.ui.widgets.records import record_table
 
 _TECHNIQUE = 2
 _NUMBER = 4
 _CHECKED = Qt.CheckState.Checked
+_COUNT = 3
 
 
 class ImportDialog(FormDialog):
@@ -39,9 +43,13 @@ class ImportDialog(FormDialog):
         self._context, self._actor, self._program = context, actor, program
         self._document = document
         imported = context.requirements.imported(program.id)
-        # The technique does not change the split, so the preview needs only one of each.
-        self._proposals = [propose_points(item, "?") for item in document.requirements]
-        self.discipline = choice(Discipline, guess_discipline(document.team))
+        # The technique does not change the points, so the preview works without it.
+        self._proposals = [propose_points(item, "") for item in document.requirements]
+        self._lists = [value_lists(item) for item in document.requirements]
+        self._together: list[set[ListKey]] = [set() for _ in document.requirements]
+        disciplines = context.requirements.disciplines()
+        suggested = guess_discipline(document.team, disciplines)
+        self.discipline = typed_choice(disciplines, suggested, "Choose or type")
         self.priority = choice(Priority, Priority.HIGH)
         # Tests imported before from this document have given it its ID.
         known = context.requirements.document_names(program.id).get(document.document_id)
@@ -56,6 +64,7 @@ class ImportDialog(FormDialog):
         )
         self.requirements.setRowCount(len(document.requirements))
         self.techniques: list[QComboBox] = []
+        techniques = context.points.techniques()
         for row, item in enumerate(document.requirements):
             number = imported.get((document.document_id, item.reference))
             entry = QTableWidgetItem(item.reference)
@@ -66,24 +75,33 @@ class ImportDialog(FormDialog):
             title = QTableWidgetItem(item.title)
             title.setToolTip(item.title)
             self.requirements.setItem(row, 1, title)
-            technique = self._technique_choice(item.title)
+            technique = technique_choice(techniques, guess_technique(item.title) or "")
             technique.setEnabled(number is None)
             self.techniques.append(technique)
             self.requirements.setCellWidget(row, _TECHNIQUE, technique)
             count = len(self._proposals[row])
-            self.requirements.setItem(row, 3, QTableWidgetItem(str(count)))
+            self.requirements.setItem(row, _COUNT, QTableWidgetItem(str(count)))
             self.requirements.setItem(row, _NUMBER, QTableWidgetItem(f"{number} (already here)"))
             if number is None:
                 self._new_rows.append(row)
         self._show_numbers()
-        self.requirements.setMinimumHeight(290)
+        self.requirements.setMinimumHeight(250)
+        self.requirements.setColumnWidth(_TECHNIQUE, 200)
+
+        self.splits_label = QLabel()
+        self.splits = record_table(["Condition", *ListKind], stretch=1)
+        self.splits.setMinimumHeight(150)
+        for column in range(1, self.splits.columnCount()):
+            self.splits.horizontalHeader().setSectionResizeMode(
+                column, QHeaderView.ResizeMode.Stretch
+            )
 
         self.points_label = QLabel()
         self.points = record_table(
             ["Condition", "Title", "This point", "Altitude", "Weight", "CG", "Program limits"],
             stretch=1,
         )
-        self.points.setMinimumHeight(220)
+        self.points.setMinimumHeight(200)
 
         self.form.addRow("Document", QLabel(document.document_id))
         self.form.addRow("Requirement ID", self.short_name)
@@ -91,22 +109,17 @@ class ImportDialog(FormDialog):
         self.form.addRow("Discipline", self.discipline)
         self.form.addRow("Priority", self.priority)
         self.form.addRow(self.requirements)
+        self.form.addRow(self.splits_label)
+        self.form.addRow(self.splits)
         self.form.addRow(self.points_label)
         self.form.addRow(self.points)
         self.short_name.textChanged.connect(self._show_numbers)
-        self.requirements.itemSelectionChanged.connect(self._show_points)
+        self.requirements.itemSelectionChanged.connect(self._show_test)
+        self.splits.itemChanged.connect(self._change_split)
         self.requirements.itemChanged.connect(self._show_total)
         self.requirements.selectRow(0)
         self._show_total()
-        self.resize(980, 800)
-
-    def _technique_choice(self, title: str) -> QComboBox:
-        box = QComboBox()
-        for technique in self._context.library.techniques():
-            box.addItem(f"{technique.name} ({technique.code})", technique.code)
-        box.setPlaceholderText("Choose…")
-        box.setCurrentIndex(box.findData(guess_technique(title)))
-        return box
+        self.resize(1020, 900)
 
     def _show_numbers(self) -> None:
         """Show the ID that each new test will get."""
@@ -137,11 +150,58 @@ class ImportDialog(FormDialog):
         else:
             self.show_message("Tick at least one new test to import.")
 
-    def _show_points(self) -> None:
+    def _selected(self) -> int | None:
         rows = self.requirements.selectionModel().selectedRows()
-        if not rows:
+        return rows[0].row() if rows else None
+
+    def _show_test(self) -> None:
+        index = self._selected()
+        if index is not None:
+            self._show_splits(index)
+            self._show_points(index)
+
+    def _show_splits(self, index: int) -> None:
+        """The lists found in each condition, with a tick when they are split into points."""
+        item, lists = self._document.requirements[index], self._lists[index]
+        self.splits_label.setText(
+            f"Lists of values in {item.reference}: untick one to keep its values in one test point"
+            if lists
+            else f"{item.reference} has no lists of values: each condition is one test point"
+        )
+        self.splits.blockSignals(True)
+        self.splits.setRowCount(len(item.conditions))
+        for row, cells in enumerate(item.conditions):
+            self.splits.setItem(row, 0, QTableWidgetItem(next(iter(cells.values()))))
+            for column, kind in enumerate(ListKind, start=1):
+                cell = QTableWidgetItem()
+                if (row, kind) in lists:
+                    text = " | ".join(lists[row, kind])
+                    cell = QTableWidgetItem(text)
+                    cell.setToolTip(text)
+                    if index in self._new_rows:
+                        cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                        joined = (row, kind) in self._together[index]
+                        cell.setCheckState(Qt.CheckState.Unchecked if joined else _CHECKED)
+                self.splits.setItem(row, column, cell)
+        self.splits.blockSignals(False)
+
+    def _change_split(self, cell: QTableWidgetItem) -> None:
+        index = self._selected()
+        if index is None or cell.column() == 0:
             return
-        index = rows[0].row()
+        key = (cell.row(), list(ListKind)[cell.column() - 1])
+        if cell.checkState() is _CHECKED:
+            self._together[index].discard(key)
+        else:
+            self._together[index].add(key)
+        source = self._document.requirements[index]
+        self._proposals[index] = propose_points(source, "", self._together[index])
+        count = str(len(self._proposals[index]))
+        self.requirements.setItem(index, _COUNT, QTableWidgetItem(count))
+        self._show_total()
+        self._show_points(index)
+
+    def _show_points(self, index: int) -> None:
         item, points = self._document.requirements[index], self._proposals[index]
         units = self._program.details.unit_system
         all_warnings = self._context.points.limit_warnings(self._program.id, points)
@@ -165,21 +225,16 @@ class ImportDialog(FormDialog):
 
     def save(self) -> bool:
         chosen = self._chosen()
-        for row in chosen:
-            if self.techniques[row].currentData() is None:
-                self.requirements.selectRow(row)
-                reference = self._document.requirements[row].reference
-                self.show_message(f"Choose a technique for {reference}.")
-                return False
         items = [
             imported_requirement(
                 self._document,
                 self._document.requirements[row],
                 self.short_name.text(),
-                self.techniques[row].currentData(),
-                self.discipline.currentData(),
+                self.techniques[row].currentText(),
+                self.discipline.currentText(),
                 self.priority.currentData(),
                 self.requester.text(),
+                self._together[row],
             )
             for row in chosen
         ]

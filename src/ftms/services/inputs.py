@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 from ftms.domain.envelope import Region
 from ftms.domain.errors import ValidationError
 from ftms.domain.people import Affiliation, CrewFunction
-from ftms.domain.requirements import Discipline, Priority, SpeedType
+from ftms.domain.requirements import Priority, SpeedType
 from ftms.domain.risk import Probability, RiskLevel, Severity
 from ftms.domain.statuses import PointResult
 from ftms.domain.test_points import CgLabel, WeightLabel
@@ -87,7 +87,7 @@ class RequirementInput(InputModel):
     """SRS-FTR-001. A test condition that is not specified is None."""
 
     title: Text = Field(title="Title")
-    discipline: Discipline = Field(title="Discipline")
+    discipline: Text = Field(title="Discipline")
     requester: Text = Field(title="Requester")
     objective: Text = Field(title="Objective")
     parameters: Text = Field(title="Parameters to measure")
@@ -114,7 +114,7 @@ class RequirementInput(InputModel):
 class PointContent(InputModel):
     """A test point without its links, as proposed by an imported requirement (SRS-FTR-011)."""
 
-    technique_code: Text = Field(title="Test technique")
+    technique_code: str = Field("", title="Test technique")  # a code of the list, or own words
     title: Text = Field(title="Title")
     alt_m: float | None = Field(None, title="Altitude")
     speed_type: SpeedType = Field(SpeedType.KCAS, title="Speed type")
@@ -170,7 +170,7 @@ class LibraryHazardInput(InputModel):
     emergency_procedures: Text = Field(title="Typical emergency procedures")
     severity: Severity = Field(title="Default severity")
     probability: Probability = Field(title="Default probability")
-    techniques: tuple[str, ...] = Field(min_length=1, title="At least one technique")
+    techniques: tuple[Text, ...] = Field(min_length=1, title="At least one technique")
     regions: tuple[Region, ...] = Field((), title="Regions")
     phases: tuple[Text, ...] = Field((), title="Flight phases")
     categories: tuple[Text, ...] = Field((), title="Aircraft categories")

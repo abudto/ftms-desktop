@@ -13,7 +13,7 @@ class LibraryBase(DeclarativeBase):
 
 
 class TechniqueRow(LibraryBase):
-    """The single list of test techniques, for test points and hazards (SRS-TP-004)."""
+    """The starter list of techniques. Points and hazards can also use other words (SRS-TP-004)."""
 
     __tablename__ = "technique"
 

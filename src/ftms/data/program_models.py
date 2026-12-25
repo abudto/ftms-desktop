@@ -247,7 +247,6 @@ class FthaRow(Stamped, Base):
     revision: Mapped[int]
     is_current: Mapped[bool]
     title: Mapped[str]
-    technique_code: Mapped[str]
     raised_risk: Mapped[int | None]
     status: Mapped[str]
     author: Mapped[str]

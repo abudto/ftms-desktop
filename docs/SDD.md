@@ -219,7 +219,7 @@ Tests cover: no FTHA, FTHA in Draft, FTHA Submitted, FTHA Rejected, FTHA approve
 ### 7.2 Hazard suggestion by metadata (SRS-HA-004, SRS-HL-003)
 
 1. For each covered test point, `domain/envelope.py` tells whether it lies in each region: low speed (below 1.3 × the program's stall speed), high speed (above 0.9 × Vmo or Mmo) and high altitude (above 0.8 × maximum altitude). The answer is yes, no, or unknown when a value is missing.
-2. Query the library for active hazards where the technique matches, or the hazard is tagged "all techniques" and has no region, a matching region, or a region that is unknown for a point.
+2. Query the library for active hazards where the technique of a point matches (upper and lower case are the same), or the hazard is tagged "all techniques" and has no region, a matching region, or a region that is unknown for a point.
 3. Rank results: technique match first, then region match, then general hazards.
 4. Show the list with a "why suggested" column (e.g. "technique STALL", "region unknown").
 
@@ -253,7 +253,7 @@ These run inside the same database transaction as the triggering change, so the 
 
 1. `documents/requirement_reader.py` reads the PDF with pdfplumber into plain data: the document ID and team from the cover, and for each requirement its title, its sections and the rows of its test conditions matrix.
 2. `services/requirement_import.py` turns each requirement into the app's own fields and splits the matrix rows into proposed test points. This part knows nothing about PDFs.
-3. The user checks the result, chooses the discipline, priority and techniques, and imports. The proposals are stored with the requirement as JSON.
+3. The user checks the result, chooses the discipline and priority, optionally a technique for each test, and which lists of each row are split, and imports. The proposals are stored with the requirement as JSON.
 4. `RequirementService.accept()` creates the points and clears the proposals in one transaction. `accept_document()` does this for every test under review.
 
 **IDs.** The document gets a short name, proposed by `short_name()` from the document ID without its revision, year and number: `FTR-PERF-TP-TC-2026-001 (Rev B)` gives `FTR-PERF-TC`. The user can change it in the import window. Its tests are `FTR-PERF-TC-TP-001` and so on, and their points `FTR-PERF-TC-TP-001-01`.
@@ -273,6 +273,31 @@ These run inside the same database transaction as the triggering change, so the 
 | Pass / Fail | Success criteria |
 
 **Splitting a row.** "10,000 & 25,000 ft", "MTOW & Light Wt", "Fwd & Aft Limit", "at 120, 180, 240 KIAS" and "VYSE, VYSE + 15 kt" each give one point per value. A sweep such as "6 speeds from 1.15 VS1 to VMO" stays one point, because one card covers it in one flight. Combinations of power or configuration also stay together, because the text does not say which belong together.
+
+**Lists in a row.** `value_lists()` finds at most one list of each kind (altitude, speed, weight, CG) in a row:
+
+- Altitudes: at the start of a part of a cell (parts are separated by `;`), such as `5,000, 15,000 & 28,000 ft` or `14,000 ft (VMO) & 26,000 ft (MMO)`. Under a heading without "altitude", only from 1,000 ft. A range such as `8,000–10,000 ft` and heights above ground stay text.
+- Speeds, under a heading with "speed": numbers in KIAS or KCAS, or names such as `1.3 VS1, VA, 0.85 VMO` and `Trim at VH & LRC`.
+- Weights and CG positions, under a heading with those words.
+
+All lists are split at first. The user can untick one in the preview; its values then stay in the text only.
+
+### 7.7 Shared columns of the test matrix (SRS-TP-012)
+
+Each test of a document has its own condition headings, and new documents bring new ones. When the matrix shows more than one test, `condition_group()` in `services/conditions.py` chooses the column from the words in the heading. The first rule that fits decides:
+
+| Column | Words in the heading | Examples |
+|---|---|---|
+| This point | "This point" | The value of a list that the point is for |
+| Weight and CG | weight, CG, W/δ | Weight & CG, Gross Weight |
+| Configuration | configuration, flap, gear, AFCS, autopilot, damper (not "Deceleration Configuration") | Flap / Gear, Configuration Change |
+| Altitude and speed | altitude, speed points | Altitude & Speed Sweep, Power / Speed Points |
+| Power and engines | power, engine, propeller, thrust, torque | Power Setting, Power & Trim Speed |
+| Altitude and speed | speed, Mach, ambient | Target Speeds, Ambient & Entry Technique |
+| Test type | test, type, objective, method, segment, mode, regime, maneuver, envelope point | Stall Type, Dynamic Mode, High-Speed Test |
+| Other | Anything else | Sideslip Range |
+
+The "speed" in "high-speed" does not count. A cell shows the text alone when it comes from one heading. It shows `heading: text` when several headings share the cell, and always in Other. A column without any text is left out. When the app has a column with the same name, the shared one is called, for example, "Configuration (requirement)".
 
 ## 8. Data model
 
@@ -295,7 +320,7 @@ Speeds are stored in KCAS or as a Mach number, in both unit systems. Altitude an
 | `test_point_counter` | program_id, number_prefix, last_number. Keeps numbers from being reused. The prefix `FTR` holds the highest number of a deleted typed requirement |
 | `test_point_requirement` | test_point_id, requirement_id (many to many) |
 | `test_point_prerequisite` | test_point_id, requires_test_point_id |
-| `ftha` | id, program_id, tha_number, revision, is_current, title, technique_code, raised_risk, status, author, approver, approved_at, rejection_reason. The overall risk is calculated from the hazards and `raised_risk` |
+| `ftha` | id, program_id, tha_number, revision, is_current, title, raised_risk, status, author, approver, approved_at, rejection_reason. The overall risk is calculated from the hazards and `raised_risk`, and the techniques come from its points |
 | `ftha_contributor` | ftha_id, name. Everyone who created, edited or submitted the revision, so they cannot approve it |
 | `ftha_test_point` | ftha_id, test_point_id, snapshot_json (the point as it was when the FTHA was submitted) |
 | `ftha_hazard` | id, ftha_id, description, causes, effects, mitigations, minimizing_procedures, emergency_procedures, severity, probability and risk both before and after mitigation, library_hazard_id, library_version |
@@ -310,12 +335,12 @@ Speeds are stored in KCAS or as a Mach number, in both unit systems. Altitude an
 
 | Table | Key columns |
 |---|---|
-| `technique` | code, name, description (`STALL`, `ACCEL`, `CLIMB`, `TO`, `LDG`, `LEVEL`, `SYS`, `CAL`, `PROP`, `DIVE`). The code starts each test point ID |
+| `technique` | code, name, description (`STALL`, `ACCEL`, `CLIMB`, `TO`, `LDG`, `LEVEL`, `SYS`, `CAL`, `PROP`, `DIVE`). The starter list; a point or hazard can have any other technique as text |
 | `hazard` | id, hl_number, version, description, causes, effects, mitigations, emergency_procedures, default_severity, default_probability, active |
 | `hazard_tag` | hazard_id, tag_type (technique, flight_phase, envelope_region, aircraft_category, system), tag_value. The technique `ALL` marks a general hazard |
 | `hazard_history` | hazard_id, version, snapshot_json, changed_by, changed_at |
 
-The `technique` table is the single controlled list used by both test points and hazards (SRS-TP-004).
+The technique of a point or hazard is a code of the `technique` table or the user's own text, and may be blank for a point (SRS-TP-004). `find_technique()` turns a name or other spelling into the stored form. The lists offered in the forms are the table together with what points and hazards use.
 
 ### 8.3 Crew database (`crew.db`)
 
@@ -417,4 +442,4 @@ The design leaves room for Phase 2 without changes to Phase 1 tables:
 | 1.0 | 2026-12-23 | Approved. Test cards are their own records and come before the sequence; the sequence PDF includes all its cards (D-8) |
 | 1.1 | 2026-12-24 | Approved. `audit_log` gains `user_role`, because SRS 2.2 stores the role with each action. Requirement weight and CG columns named with their units. Storage of speeds stated. Overview screen and light theme added. The condition columns of `flight_test_requirement` may be empty |
 | 1.2 | 2026-12-24 | Approved. Test points: readable IDs with a counter, required runs, Flown → Ready/Planned, technique codes, Mach to KCAS conversion, and a separate migration folder for the hazard library |
-| 1.3 | 2026-12-24 | Draft. Tables for hazard analysis, library hazards, cards, flights and logs brought in line with the code. Safety gate moved to `coverage.py`. Envelope regions defined. Closing a flight is the FTE's confirmation. Sample program, backup and RTM tool added. Left out for now: opening another program file, drag and drop in the sequence, and previews of PDFs. After the first review: aircraft and crew added, navigation in sections, limits shown with the program details, risk matrix moved to the Hazard analysis screen, app icon. Import of requirements from PDF and test matrix (7.6, D-9) |
+| 1.3 | 2026-12-24 | Draft. Tables for hazard analysis, library hazards, cards, flights and logs brought in line with the code. Safety gate moved to `coverage.py`. Envelope regions defined. Closing a flight is the FTE's confirmation. Sample program, backup and RTM tool added. Left out for now: opening another program file, drag and drop in the sequence, and previews of PDFs. After the first review: aircraft and crew added, navigation in sections, limits shown with the program details, risk matrix moved to the Hazard analysis screen, app icon. Import of requirements from PDF and test matrix (7.6, 7.7, D-9). Own disciplines and techniques; `ftha.technique_code` removed |

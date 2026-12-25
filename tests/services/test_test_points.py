@@ -53,10 +53,11 @@ def test_SRS_TP_002_ids_count_per_requirement_and_are_not_reused(points, program
     assert points.get(first).status is TestPointStatus.PLANNED
 
 
-def test_SRS_TP_002_technique_cannot_change(points, program, content, fte):
+def test_SRS_TP_002_technique_can_change_but_the_id_stays(points, program, content, fte):
     [point] = points.create(program.id, [content], fte)
-    with pytest.raises(ValidationError, match="technique cannot change"):
-        points.update(point, content.model_copy(update={"technique_code": "SYS"}), fte)
+    number = points.get(point).number
+    points.update(point, content.model_copy(update={"technique_code": "Spin"}), fte)
+    assert (points.get(point).number, points.get(point).content.technique_code) == (number, "Spin")
 
 
 def test_SRS_TP_003_a_point_needs_a_requirement(content):
@@ -70,9 +71,20 @@ def test_SRS_TP_003_requirement_must_be_of_this_program(points, other_program, c
         points.create(other, [content], fte)
 
 
-def test_SRS_TP_004_technique_comes_from_the_library(points, program, content, fte):
-    with pytest.raises(ValidationError, match="from the list"):
-        points.create(program.id, [content.model_copy(update={"technique_code": "SPIN"})], fte)
+def test_SRS_TP_004_technique_is_optional_and_in_own_words(points, program, content, fte):
+    def create(technique):
+        values = content.model_copy(update={"technique_code": technique})
+        return points.get(points.create(program.id, [values], fte)[0]).content.technique_code
+
+    assert create("") == ""
+    assert create("Dutch roll") == "Dutch roll"
+    assert create("DUTCH  ROLL") == "Dutch roll"
+    assert create("stall") == "STALL"  # the code or the name of a technique in the list
+    [stall] = [item for item in points.techniques() if item.code == "STALL"]
+    assert create(stall.name.upper()) == "STALL"
+    names = [item.name for item in points.techniques()]
+    assert names.count("Dutch roll") == 1
+    assert "" not in names
 
 
 def test_SRS_FTR_005_first_point_makes_the_requirement_planned(

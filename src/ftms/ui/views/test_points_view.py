@@ -21,7 +21,7 @@ from ftms.domain.errors import FtmsError
 from ftms.domain.people import Actor
 from ftms.domain.statuses import TestPointStatus
 from ftms.domain.units import UnitSystem
-from ftms.services.conditions import altitude_text, condition_rows, speed_text
+from ftms.services.conditions import NOT_SPECIFIED, altitude_text, condition_rows, speed_text
 from ftms.services.programs import Program
 from ftms.services.requirements import group_by_document
 from ftms.services.test_points import Point
@@ -225,11 +225,11 @@ class PointsView(QWidget):
 
     def _fields(self, point: Point, units: UnitSystem) -> list[tuple[str, str]]:
         content = point.content
-        names = {item.code: item.name for item in self._context.library.techniques()}
+        names = {item.code: item.name for item in self._context.points.techniques()}
         needed = [item.number for item in self._context.flights.prerequisites(point.id)]
         return [
             ("Requirements", ", ".join(point.requirement_numbers)),
-            ("Technique", names.get(content.technique_code, content.technique_code)),
+            ("Technique", names.get(content.technique_code) or NOT_SPECIFIED),
             *condition_rows(point, units),
             ("Good runs required", str(content.runs_required)),
             ("Needs first", ", ".join(needed) or "None"),

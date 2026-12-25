@@ -311,7 +311,7 @@ def _risk_item(level: RiskLevel | None) -> QTableWidgetItem:
 def _ftha_html(ftha: Ftha, units: UnitSystem) -> str:
     approved = f"{ftha.approver}, {format_utc(ftha.approved_at)}" if ftha.approved_at else "No"
     rows = [
-        ("Technique", ftha.technique_code),
+        ("Techniques", ", ".join(ftha.techniques) or NOT_SPECIFIED),
         ("Overall risk", risk_text(ftha.overall_risk)),
         ("Author", ftha.author),
         ("Approved by", approved),

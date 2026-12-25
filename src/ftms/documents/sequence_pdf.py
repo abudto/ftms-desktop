@@ -22,6 +22,7 @@ from ftms.domain.units import UnitSystem
 from ftms.services.conditions import NOT_SPECIFIED, condition_rows, conditions_line
 from ftms.services.programs import Program
 from ftms.services.sequencing import Flight, SequenceItem
+from ftms.services.test_points import Point
 
 _MARGIN_MM = 9.0
 
@@ -88,7 +89,7 @@ def _card(program_name: str, item: SequenceItem, units: UnitSystem, width: float
         fields(
             [
                 ("Program", program_name),
-                ("Test point", f"{card.point.number} ({card.point.content.technique_code})"),
+                ("Test point", _point_text(card.point)),
                 ("Requirements", ", ".join(card.point.requirement_numbers)),
                 ("Hazard analysis", card.ftha_text),
             ],
@@ -111,3 +112,8 @@ def _card(program_name: str, item: SequenceItem, units: UnitSystem, width: float
         story.append(paragraph(heading, HEADING))
         story.append(paragraph(text or NOT_SPECIFIED))
     return story
+
+
+def _point_text(point: Point) -> str:
+    technique = point.content.technique_code
+    return f"{point.number} ({technique})" if technique else point.number

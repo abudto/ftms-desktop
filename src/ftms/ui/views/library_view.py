@@ -166,8 +166,9 @@ class LibraryHazardDialog(FormDialog):
             hazard.probability if hazard else None,
         )
         techniques = [(ALL_TECHNIQUES, "All techniques")]
-        techniques += [(item.code, item.name) for item in context.library.techniques()]
+        techniques += [(item.code, item.name) for item in context.points.techniques()]
         self.techniques = checklist(techniques, hazard.techniques if hazard else ())
+        self.other_techniques = _words((), "Dutch roll, Sideslip")
         regions = [(item.value, item.value) for item in Region]
         self.regions = checklist(regions, hazard.regions if hazard else ())
         self.phases = _words(hazard.phases if hazard else (), "Climb, Cruise")
@@ -180,6 +181,7 @@ class LibraryHazardDialog(FormDialog):
         self.form.addRow("Emergency procedures", self.emergency)
         self.form.addRow("Default rating", row_of([self.severity, self.probability]))
         self.form.addRow("Techniques", self.techniques)
+        self.form.addRow("Other techniques", self.other_techniques)
         self.form.addRow("Envelope regions", self.regions)
         self.form.addRow("Flight phases", self.phases)
         self.form.addRow("Aircraft categories", self.categories)
@@ -196,7 +198,7 @@ class LibraryHazardDialog(FormDialog):
             emergency_procedures=self.emergency.toPlainText(),
             severity=self.severity.currentData(),
             probability=self.probability.currentData(),
-            techniques=checked_values(self.techniques),
+            techniques=checked_values(self.techniques) + _split(self.other_techniques),
             regions=checked_values(self.regions),
             phases=_split(self.phases),
             categories=_split(self.categories),

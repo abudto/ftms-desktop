@@ -47,22 +47,34 @@ def approved(hazards, submitted, approver):
 
 def test_SRS_HA_002_new_analysis(hazards, points, ftha, point, fte):
     found = hazards.get(ftha)
-    assert (found.label, found.technique_code, found.status) == ("THA-001 rev 0", "STALL", "Draft")
+    assert (found.label, found.techniques, found.status) == ("THA-001 rev 0", ("STALL",), "Draft")
     assert (found.author, found.approver) == (fte.name, None)
     assert [item.id for item in found.points] == [point]
 
 
-def test_SRS_HA_001_points_share_a_technique_and_have_one_analysis(
+def test_SRS_HA_001_fte_chooses_points_and_each_has_one_analysis(
     hazards, program, ftha, point, new_point, fte
 ):
-    other = new_point(technique_code="LEVEL")
-    with pytest.raises(ValidationError, match="another technique"):
-        hazards.update(ftha, FthaInput(title="x", point_ids=(point, other)), fte)
+    other, free = new_point(technique_code="LEVEL"), new_point(technique_code="")
+    hazards.update(ftha, FthaInput(title="x", point_ids=(point, other)), fte)
+    assert hazards.get(ftha).techniques == ("LEVEL", "STALL")
+    reasons = {reason for item in hazards.suggestions(ftha) for reason in item.reasons}
+    assert {"Technique: LEVEL", "Technique: STALL"} <= reasons
     with pytest.raises(ValidationError, match="already covered by THA-001"):
         hazards.create(program.id, FthaInput(title="x", point_ids=(point,)), fte)
     with pytest.raises(ValidationError, match="at least one"):
         hazards.create(program.id, FthaInput(title="x", point_ids=()), fte)
-    assert [item.id for item in hazards.available_points(program.id)] == [other]
+    assert [item.id for item in hazards.available_points(program.id)] == [free]
+
+
+def test_SRS_HA_004_missing_techniques_are_stated(hazards, program, ftha, point, new_point, fte):
+    assert hazards.suggestion_gaps(ftha) == []
+    others = (new_point(technique_code=""), new_point(technique_code="Spin"))
+    hazards.update(ftha, FthaInput(title="x", point_ids=(point, *others)), fte)
+    unnamed, unknown = hazards.suggestion_gaps(ftha)
+    assert unnamed.startswith("1 of 3 test points have no technique")
+    assert unknown == "The hazard library has no hazards for: Spin."
+    assert "Technique: STALL" in hazards.suggestions(ftha)[0].reasons
 
 
 def test_SRS_HA_004_suggestions_match_technique_and_region(

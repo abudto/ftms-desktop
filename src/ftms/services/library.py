@@ -64,9 +64,9 @@ class LibraryService:
         self._sessions = sessions
 
     def techniques(self) -> list[Technique]:
+        """The starter list, and the other techniques that library hazards name."""
         with self._sessions() as session:
-            rows = session.scalars(select(TechniqueRow).order_by(TechniqueRow.name))
-            return [Technique(row.code, row.name) for row in rows]
+            return _techniques(session)
 
     def hazards(self, include_retired: bool = False) -> list[LibraryHazard]:
         query = select(HazardRow).options(selectinload(HazardRow.tags)).order_by(HazardRow.id)
@@ -77,7 +77,7 @@ class LibraryService:
 
     def add(self, content: LibraryHazardInput, actor: Actor) -> int:
         with self._sessions.begin() as session:
-            _check_techniques(session, content)
+            content = _with_known_techniques(session, content)
             last = session.scalar(select(func.max(HazardRow.hl_number)))
             row = HazardRow(
                 hl_number=(last or 0) + 1, version=1, active=True, **audit.created(actor)
@@ -91,7 +91,7 @@ class LibraryService:
         """Save a new version and keep the old one. Copies in analyses stay (SRS-HL-004)."""
         with self._sessions.begin() as session:
             row = _active(session, hazard_id)
-            _check_techniques(session, content)
+            content = _with_known_techniques(session, content)
             old = content_of(_hazard(row))
             if content == old:
                 raise ValidationError("Nothing was changed.")
@@ -120,17 +120,40 @@ def content_of(hazard: LibraryHazard) -> LibraryHazardInput:
     return LibraryHazardInput.model_validate(hazard)
 
 
+def add_used(techniques: Iterable[Technique], used: Iterable[str]) -> list[Technique]:
+    """The list with the techniques that someone named in their own words, by name."""
+    found = list(techniques)
+    known = {item.code.casefold() for item in found} | {"", ALL_TECHNIQUES.casefold()}
+    for text in used:
+        if text.casefold() not in known:
+            known.add(text.casefold())
+            found.append(Technique(text, text))
+    return sorted(found, key=lambda item: item.name.casefold())
+
+
+def find_technique(text: str, techniques: Iterable[Technique]) -> str:
+    """The stored form of a typed technique: the code of a known one, or the text itself."""
+    text = " ".join(text.split())
+    for item in techniques:
+        if text.casefold() in (item.code.casefold(), item.name.casefold()):
+            return item.code
+    return text
+
+
 def suggest(
     hazards: Iterable[LibraryHazard],
-    technique_code: str,
+    techniques: Iterable[str],
     point_regions: Iterable[dict[Region, bool | None]],
 ) -> list[Suggestion]:
     """Hazards that match, with the reason. Technique matches come first (SRS-HL-003)."""
     points = list(point_regions)
+    wanted = {name.casefold(): name for name in techniques if name and name != ALL_TECHNIQUES}
     by_technique, by_region = [], []
     for hazard in hazards:
-        if technique_code in hazard.techniques:
-            by_technique.append(Suggestion(hazard, (f"Technique: {technique_code}",)))
+        matches = {name.casefold() for name in hazard.techniques} & wanted.keys()
+        if matches:
+            named = tuple(f"Technique: {wanted[match]}" for match in sorted(matches))
+            by_technique.append(Suggestion(hazard, named))
         elif ALL_TECHNIQUES in hazard.techniques:
             reasons = _region_reasons(hazard, points)
             if reasons:
@@ -163,10 +186,18 @@ def _active(session: Session, hazard_id: int) -> HazardRow:
     return row
 
 
-def _check_techniques(session: Session, content: LibraryHazardInput) -> None:
-    known = {*session.scalars(select(TechniqueRow.code)), ALL_TECHNIQUES}
-    if not set(content.techniques) <= known:
-        raise ValidationError("Choose techniques from the list.")
+def _techniques(session: Session) -> list[Technique]:
+    rows = session.scalars(select(TechniqueRow))
+    named = session.scalars(
+        select(HazardTagRow.tag_value).where(HazardTagRow.tag_type == "technique").distinct()
+    )
+    return add_used([Technique(row.code, row.name) for row in rows], named)
+
+
+def _with_known_techniques(session: Session, content: LibraryHazardInput) -> LibraryHazardInput:
+    known = [*_techniques(session), Technique(ALL_TECHNIQUES, "All techniques")]
+    codes = {find_technique(text, known) for text in content.techniques}
+    return content.model_copy(update={"techniques": tuple(sorted(codes))})
 
 
 def _fill(row: HazardRow, content: LibraryHazardInput) -> None:

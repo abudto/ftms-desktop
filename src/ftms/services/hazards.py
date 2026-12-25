@@ -61,7 +61,6 @@ class Ftha:
     revision: int
     is_current: bool
     title: str
-    technique_code: str
     points: tuple[Point, ...]  # as submitted, once it is submitted
     hazards: tuple[Hazard, ...]
     raised_risk: RiskLevel | None
@@ -75,6 +74,11 @@ class Ftha:
     @property
     def label(self) -> str:
         return f"{self.number} rev {self.revision}"
+
+    @property
+    def techniques(self) -> tuple[str, ...]:
+        """The techniques of its points. A point can have none."""
+        return tuple(sorted({point.content.technique_code for point in self.points} - {""}))
 
 
 class HazardService:
@@ -124,14 +128,12 @@ class HazardService:
             last = session.scalar(
                 select(func.max(FthaRow.tha_number)).where(FthaRow.program_id == program_id)
             )
-            first = session.get(PointRow, content.point_ids[0])
             row = FthaRow(
                 program_id=program_id,
                 tha_number=(last or 0) + 1,
                 revision=0,
                 is_current=True,
                 title=content.title,
-                technique_code=first.technique_code if first else "",
                 raised_risk=content.raised_risk,
                 status=FthaStatus.DRAFT,
                 author=actor.name,
@@ -169,9 +171,25 @@ class HazardService:
                 for point in ftha_from_row(row).points
             ]
             copied = {hazard.library_hazard_id for hazard in row.hazards}
-            technique = row.technique_code
-        matches = suggest(self._library.hazards(), technique, found)
+            techniques = ftha_from_row(row).techniques
+        matches = suggest(self._library.hazards(), techniques, found)
         return [item for item in matches if item.hazard.id not in copied]
+
+    def suggestion_gaps(self, ftha_id: int) -> list[str]:
+        """Why hazards of a technique may be missing from the suggestions (SRS-HA-004)."""
+        ftha = self.get(ftha_id)
+        gaps = []
+        unnamed = sum(not point.content.technique_code for point in ftha.points)
+        if unnamed:
+            gaps.append(
+                f"{unnamed} of {len(ftha.points)} test points have no technique, so hazards of a "
+                "specific technique are not suggested for them."
+            )
+        covered = {name.casefold() for item in self._library.hazards() for name in item.techniques}
+        missing = [name for name in ftha.techniques if name.casefold() not in covered]
+        if missing:
+            gaps.append(f"The hazard library has no hazards for: {', '.join(missing)}.")
+        return gaps
 
     def add_from_library(self, ftha_id: int, hazard_ids: Sequence[int], actor: Actor) -> None:
         """Copy library hazards, so later library changes do not reach them (SRS-HA-005)."""
@@ -290,7 +308,6 @@ class HazardService:
                 revision=old.revision + 1,
                 is_current=True,
                 title=old.title,
-                technique_code=old.technique_code,
                 raised_risk=old.raised_risk,
                 status=FthaStatus.DRAFT,
                 author=actor.name,
@@ -352,10 +369,6 @@ def _set_points(session: Session, row: FthaRow, point_ids: Sequence[int], actor:
         if point is None or point.program_id != row.program_id:
             raise ValidationError("Choose test points of this program.")
         number = point_from_row(point).number
-        if point.technique_code != row.technique_code:
-            raise ValidationError(
-                f"{number} has another technique. One analysis covers one technique."
-            )
         other = coverage.current_ftha(session, point_id)
         if other is not None:
             raise ValidationError(f"{number} is already covered by {coverage.tha_number(other)}.")
@@ -453,7 +466,6 @@ def ftha_from_row(row: FthaRow) -> Ftha:
         revision=row.revision,
         is_current=row.is_current,
         title=row.title,
-        technique_code=row.technique_code,
         points=tuple(sorted(points, key=lambda point: point.number)),
         hazards=hazards,
         raised_risk=raised,

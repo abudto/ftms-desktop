@@ -7,6 +7,7 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
+    QCompleter,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from ftms.domain.errors import FtmsError
 from ftms.domain.units import Quantity, UnitSystem, from_si, to_si
+from ftms.services.library import Technique
 from ftms.services.programs import Configuration
 from ftms.ui.theme import make_primary
 
@@ -147,6 +149,30 @@ def choice(options: Iterable[StrEnum], selected: StrEnum | None = None) -> QComb
     box.setPlaceholderText("Choose…")
     box.setCurrentIndex(-1 if selected is None else box.findText(selected.value))
     return box
+
+
+def typed_choice(options: Iterable[str], selected: str = "", hint: str = "") -> QComboBox:
+    """A list where the user can also type something new. Read it with `currentText`."""
+    box = QComboBox()
+    box.setEditable(True)
+    box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+    box.addItems(list(options))
+    box.setMinimumContentsLength(26)
+    # Offer matches below the field, and leave what was typed as it is.
+    if completer := box.completer():
+        completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        completer.setFilterMode(Qt.MatchFlag.MatchContains)
+    box.setCurrentIndex(-1)
+    box.setEditText(selected)
+    if field := box.lineEdit():
+        field.setPlaceholderText(hint)
+    return box
+
+
+def technique_choice(techniques: Iterable[Technique], code: str = "") -> QComboBox:
+    names = {item.code: item.name for item in techniques}
+    hint = "Optional: choose or type"
+    return typed_choice(names.values(), names.get(code, code), hint)
 
 
 def configuration_choice(items: Iterable[Configuration], selected_id: int | None) -> QComboBox:

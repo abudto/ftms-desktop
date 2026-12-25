@@ -30,7 +30,7 @@ from ftms.domain.units import UnitSystem
 from ftms.services import audit, coverage
 from ftms.services.audit import AuditEntry
 from ftms.services.inputs import PointContent, PointInput, RequirementInput, build
-from ftms.services.library import LibraryService
+from ftms.services.library import LibraryService, Technique, add_used, find_technique
 from ftms.services.limits import Conditions, limit_warnings, read_limits
 from ftms.services.numbers import point_number, requirement_number
 from ftms.services.programs import writable_program
@@ -128,17 +128,20 @@ class PointService:
         self, session: Session, program_id: int, contents: Sequence[PointInput], actor: Actor
     ) -> list[int]:
         """Add new points in the transaction of the caller."""
-        self.check_techniques(contents)
+        known = self._techniques(session)
         ids = []
         for content in contents:
             check_configuration(session, program_id, content.configuration_id)
+            technique = find_technique(content.technique_code, known)
+            known = add_used(known, [technique])
             first = _plannable_row(session, program_id, content.requirement_ids[0])
             prefix = requirement_number(first)
             row = PointRow(
                 program_id=program_id,
                 number_prefix=prefix,
                 tp_number=_next_number(session, program_id, prefix, actor),
-                **content.model_dump(exclude={"requirement_ids"}),
+                **content.model_dump(exclude={"requirement_ids", "technique_code"}),
+                technique_code=technique,
                 status=TestPointStatus.PLANNED,
                 **audit.created(actor),
             )
@@ -149,10 +152,14 @@ class PointService:
             ids.append(row.id)
         return ids
 
-    def check_techniques(self, contents: Iterable[PointContent]) -> None:
-        known = {technique.code for technique in self._library.techniques()}
-        if any(content.technique_code not in known for content in contents):
-            raise ValidationError("Choose a test technique from the list.")
+    def techniques(self) -> list[Technique]:
+        """The techniques to offer: those of the library, and those used before (SRS-TP-004)."""
+        with self._sessions() as session:
+            return self._techniques(session)
+
+    def _techniques(self, session: Session) -> list[Technique]:
+        used = session.scalars(select(PointRow.technique_code).distinct())
+        return add_used(self._library.techniques(), used)
 
     def update(self, point_id: int, content: PointInput, actor: Actor) -> None:
         """Change a point. After Planned, only its notes can change (SRS-TP-010)."""
@@ -160,10 +167,8 @@ class PointService:
             row = _row(session, point_id)
             writable_program(session, row.program_id)
             old = point_from_row(row).content
-            if content.technique_code != old.technique_code:
-                raise ValidationError(
-                    "The technique cannot change. Delete this point and create a new one."
-                )
+            technique = find_technique(content.technique_code, self._techniques(session))
+            content = content.model_copy(update={"technique_code": technique})
             if row.status != TestPointStatus.PLANNED:
                 if content != old.model_copy(update={"notes": content.notes}):
                     raise ValidationError(
@@ -174,7 +179,7 @@ class PointService:
             else:
                 _check_not_under_review(session, row, content, old)
                 check_configuration(session, row.program_id, content.configuration_id)
-                values = content.model_dump(exclude={"requirement_ids", "technique_code"})
+                values = content.model_dump(exclude={"requirement_ids"})
                 for name, value in values.items():
                     setattr(row, name, value)
                 removed = set(old.requirement_ids) - set(content.requirement_ids)

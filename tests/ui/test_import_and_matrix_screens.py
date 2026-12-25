@@ -38,10 +38,7 @@ def test_SRS_FTR_009_preview_is_shown_before_anything_is_saved(new_dialog, conte
 def test_SRS_FTR_010_only_ticked_requirements_are_imported_once(new_dialog, context, program):
     dialog = new_dialog()
     dialog.requirements.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
-    dialog.techniques[0].setCurrentIndex(-1)
-    dialog.accept()
-    assert dialog.message.text() == "Choose a technique for FTR-DEMO-001."
-    dialog.techniques[0].setCurrentIndex(dialog.techniques[0].findData("STALL"))
+    dialog.techniques[0].setEditText("")  # a technique is optional
     dialog.accept()
     [requirement] = context.requirements.find(program.id)
     assert (requirement.content.discipline, requirement.content.priority) == ("Performance", "High")
@@ -239,3 +236,23 @@ def test_SRS_FTR_016_whole_document_can_be_deleted_until_its_review(imported, mo
     imported.delete_button.click()
     assert asked == ["Delete FTR-DEMO-TP-002: Steady Climb Gradient? This cannot be undone."]
     assert tree.topLevelItem(0).childCount() == 1
+
+
+def test_SRS_FTR_011_user_chooses_which_lists_are_split(new_dialog, context, program):
+    dialog = new_dialog()
+    dialog.requirements.selectRow(1)
+    cell = dialog.splits.item(0, 1)
+    assert cell.text() == "5,000 ft | 15,000 ft"
+    cell.setCheckState(Qt.CheckState.Unchecked)
+    assert dialog.points.rowCount() == 5
+    assert dialog.requirements.item(1, 3).text() == "5"
+    assert "Its 8 test points" in dialog.message.text()
+    dialog.requirements.selectRow(0)
+    dialog.requirements.selectRow(1)
+    assert dialog.splits.item(0, 1).checkState() is Qt.CheckState.Unchecked  # remembered
+
+    dialog.discipline.setEditText("Flight characteristics")
+    dialog.accept()
+    _, climb = context.requirements.find(program.id)
+    assert len(climb.proposed_points) == 5
+    assert climb.content.discipline == "Flight characteristics"

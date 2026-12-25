@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from ftms.documents.csv_export import write_table_csv
 from ftms.domain.units import UnitSystem
-from ftms.services.test_matrix import JOINED_CONDITIONS, Matrix, build_matrix
+from ftms.services.test_matrix import Matrix, build_matrix
 from ftms.services.test_points import Point
 from ftms.ui.context import AppContext
 from ftms.ui.theme import POINT_COLOURS, coloured_item
@@ -21,7 +21,6 @@ from ftms.ui.widgets.export import save_document
 from ftms.ui.widgets.records import record_table
 
 _MAX_WIDTH = 230
-_JOINED_WIDTH = 520  # for the column that holds all conditions together
 
 
 class MatrixTab(QWidget):
@@ -64,10 +63,9 @@ class MatrixTab(QWidget):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.table.resizeColumnsToContents()
-        for column, heading in enumerate(self.matrix.columns):
-            widest = _JOINED_WIDTH if heading == JOINED_CONDITIONS else _MAX_WIDTH
-            if self.table.columnWidth(column) > widest:
-                self.table.setColumnWidth(column, widest)
+        for column in range(len(self.matrix.columns)):
+            if self.table.columnWidth(column) > _MAX_WIDTH:
+                self.table.setColumnWidth(column, _MAX_WIDTH)
         self.table.resizeRowsToContents()
         self.export_button.setEnabled(bool(points))
         self.program_button.setEnabled(bool(self._program_points()))

@@ -36,7 +36,7 @@ def check(dialog, row, on=True):
 
 
 def choose_technique(dialog, code):
-    dialog.technique.setCurrentIndex(dialog.technique.findData(code))
+    dialog.technique.setEditText(code)
 
 
 def test_SRS_TP_001_form_prefills_from_the_requirement(view, context, points, program, fte):

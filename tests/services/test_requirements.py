@@ -246,3 +246,24 @@ def test_archived_program_cannot_edit_or_delete_requirements(
     ):
         with pytest.raises(ArchivedProgramError):
             change()
+
+
+def test_SRS_FTR_001_own_discipline_is_offered_from_then_on(
+    requirements, program, ftr, content, engineer
+):
+    def submit(name):
+        values = content.model_copy(update={"discipline": name})
+        return requirements.get(requirements.submit(program.id, values, engineer))
+
+    assert "Flight characteristics" not in requirements.disciplines()
+    assert submit("Flight characteristics").content.discipline == "Flight characteristics"
+    assert submit("flight  CHARACTERISTICS").content.discipline == "Flight characteristics"
+    assert submit("performance").content.discipline == "Performance"
+    assert requirements.disciplines() == [
+        "Aerodynamics",
+        "Flight characteristics",
+        "Performance",
+        "Propulsion",
+        "Structures",
+        "Systems",
+    ]

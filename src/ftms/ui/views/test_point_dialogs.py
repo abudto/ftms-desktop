@@ -31,6 +31,7 @@ from ftms.ui.widgets.forms import (
     choice,
     configuration_choice,
     row_of,
+    technique_choice,
     text_area,
 )
 from ftms.ui.widgets.records import range_text, record_table
@@ -75,11 +76,9 @@ class _PointForm(FormDialog):
         self.hint.setWordWrap(True)
         self.hint.setTextFormat(Qt.TextFormat.PlainText)
 
-        self.technique = QComboBox()
-        for technique in context.library.techniques():
-            self.technique.addItem(f"{technique.name} ({technique.code})", technique.code)
-        self.technique.setPlaceholderText("Choose…")
-        self.technique.setCurrentIndex(self.technique.findData(old.technique_code) if old else -1)
+        self.technique = technique_choice(
+            context.points.techniques(), old.technique_code if old else ""
+        )
         self.title = QLineEdit(old.title if old else "")
         self.speed_type = choice(SpeedType, old.speed_type if old else SpeedType.KCAS)
         self.weight = NumberEdit(old.weight_kg if old else None, weight, self._units)
@@ -179,7 +178,7 @@ class _PointForm(FormDialog):
         return build(
             PointInput,
             requirement_ids=tuple(item.id for item in self.checked_requirements()),
-            technique_code=self.technique.currentData() or "",
+            technique_code=self.technique.currentText(),
             title=self.title.text(),
             alt_m=alt_m,
             speed_type=self.speed_type.currentData(),
@@ -213,15 +212,13 @@ class PointDialog(_PointForm):
         super().__init__(context, actor, program, title, "Save", old, parent)
         self._point = point
         self._shown_warnings: list[str] = []
-        if point is not None:
-            self.technique.setEnabled(False)
-            if point.locked:
-                for field in self.findChildren(QWidget):
-                    if isinstance(field, QLineEdit | QComboBox | QSpinBox | QListWidget):
-                        field.setEnabled(False)
-                self.data_requirements.setReadOnly(True)
-                self.test_conditions.setReadOnly(True)
-                self.show_message(f"{point.number} is {point.status}: only its notes can change.")
+        if point is not None and point.locked:
+            for field in self.findChildren(QWidget):
+                if isinstance(field, QLineEdit | QComboBox | QSpinBox | QListWidget):
+                    field.setEnabled(False)
+            self.data_requirements.setReadOnly(True)
+            self.test_conditions.setReadOnly(True)
+            self.show_message(f"{point.number} is {point.status}: only its notes can change.")
         self.resize(660, 700)
 
     def _add_altitude_and_speed(self, old: PointInput | None) -> None:

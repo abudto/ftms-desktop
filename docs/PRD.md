@@ -21,7 +21,7 @@ Phase 1 covers the FTE side: before, during and after flight. Phase 2 (flight pe
 | User | Role in the app |
 |---|---|
 | **Flight Test Engineer (FTE)**, primary | Reviews requirements, plans test points, writes the FTHA, writes test cards, builds test sequences, logs flights, writes post-flight reports |
-| **Discipline engineer** (aero, performance, structures, propulsion, systems) | Submits flight test requirements |
+| **Discipline engineer** (aero, performance, structures, propulsion, systems, or any other) | Submits flight test requirements |
 | **Approver** (test director / safety review) | Approves hazard analyses |
 
 In Phase 1 there is one person at the keyboard, who switches between these roles. Each record stores who did what, by name.
@@ -43,8 +43,8 @@ In Phase 1 there is one person at the keyboard, who switches between these roles
 
 ### W3. Test point matrix
 - Test points are created from accepted requirements, one at a time or as a grid of altitudes and speeds. Each point links to one or more requirement IDs.
-- Fields: point ID (from its requirement, e.g. FTR-PERF-TC-TP-001-01: requirement FTR-PERF-TC, test 001, point 01), title, test technique/maneuver, altitude, Mach/KCAS, weight, CG, configuration (conditions are optional), data requirements, number of good runs required, status.
-- **Test matrix:** the points of a requirement with their conditions side by side, for planning and review. The matrix of the whole program can be exported to CSV.
+- Fields: point ID (from its requirement, e.g. FTR-PERF-TC-TP-001-01: requirement FTR-PERF-TC, test 001, point 01), title, test technique/maneuver (optional, in the user's own words), altitude, Mach/KCAS, weight, CG, configuration (conditions are optional), data requirements, number of good runs required, status.
+- **Test matrix:** the points of a requirement with their conditions side by side, for planning and review. Tests with different condition headings share common columns, so they can be compared. The matrix of the whole program can be exported to CSV.
 - Conditions can be changed only while a point is Planned, so an approved FTHA always covers the conditions that will be flown.
 - Status flow: **Planned → Ready (FTHA approved) → Scheduled (its card is in a sequence) → Flown → Cleared**. A Repeat, Abort or No-test result returns the point to Ready so it can be scheduled again. So does a Good result while more good runs are required.
 - Envelope plot: altitude vs speed, coloured by status.
@@ -203,4 +203,4 @@ Accepted with the approval of these documents on 2026-12-23.
 | 1.0 | 2026-12-23 | Approved. Test cards now come before the test sequence; a sequence holds one or more cards, and its PDF includes them |
 | 1.1 | 2026-12-24 | Approved. Test conditions of a requirement are optional (W2). Program overview added (W1, FR-PRG-02) |
 | 1.2 | 2026-12-24 | Approved. W3: readable point IDs, optional conditions, required runs, and conditions locked once a point is Ready |
-| 1.3 | 2026-12-24 | Draft. W4: risk before and after mitigation, and conditions locked on submission. After the first review: aircraft list with several aircraft per program, crew database (FR-AC-01, FR-CREW-01). Import of requirements from PDF and the test matrix (FR-REQ-04, FR-TP-04, Q4). Requirements can be edited and deleted while Submitted (FR-REQ-05) |
+| 1.3 | 2026-12-24 | Draft. W4: risk before and after mitigation, and conditions locked on submission. After the first review: aircraft list with several aircraft per program, crew database (FR-AC-01, FR-CREW-01). Import of requirements from PDF and the test matrix (FR-REQ-04, FR-TP-04, Q4). Requirements can be edited and deleted while Submitted (FR-REQ-05). Disciplines and techniques in the user's own words, and a choice of how imported conditions are split into points |
